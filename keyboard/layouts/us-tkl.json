@@ -1,0 +1,21 @@
+{
+  "id": "us-tkl",
+  "name": "US TKL",
+  "author": "WristRig Contributors",
+  "version": "1.0.0",
+  "keys": {
+    "r1_0":   { "label": "`",  "shift_label": "~",  "vk": 192, "char": "`",  "shift_char": "~" },
+    "r1_11":  { "label": "-",  "shift_label": "_",  "vk": 189, "char": "-",  "shift_char": "_" },
+    "r1_12":  { "label": "=",  "shift_label": "+",  "vk": 187, "char": "=",  "shift_char": "+" },
+    "r2_10":  { "label": "[",  "shift_label": "{",  "vk": 219, "char": "[",  "shift_char": "{" },
+    "r2_11":  { "label": "]",  "shift_label": "}",  "vk": 221, "char": "]",  "shift_char": "}" },
+    "r2_12":  { "label": "\\", "shift_label": "|",  "vk": 220, "char": "\\", "shift_char": "|" },
+    "r3_9":   { "label": ";",  "shift_label": ":",  "vk": 186, "char": ";",  "shift_char": ":" },
+    "r3_10":  { "label": "'",  "shift_label": "\"", "vk": 222, "char": "'",  "shift_char": "\"" },
+    "r4_7":   { "label": ",",  "shift_label": "<",  "vk": 188, "char": ",",  "shift_char": "<" },
+    "r4_8":   { "label": ".",  "shift_label": ">",  "vk": 190, "char": ".",  "shift_char": ">" },
+    "r4_9":   { "label": "/",  "shift_label": "?",  "vk": 191, "char": "/",  "shift_char": "?" },
+    "mod_l1": { "label": "Alt", "vk": 164, "modifier": "alt" },
+    "mod_r1": { "label": "Alt", "vk": 165, "modifier": "alt" }
+  }
+}

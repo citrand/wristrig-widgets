@@ -1,0 +1,372 @@
+{
+  "id": "keyboard",
+  "name": "Keyboard",
+  "version": "2.1.0",
+  "author": "WristRig Contributors",
+  "license": "MIT",
+  "description": "Standard Tenkeyless (TKL) + Japanese Flick VR keyboard with externalized US/JIS layout JSONs, Copy/Paste, OS IME, and VRChat OSC mode.",
+  "tags": ["keyboard", "input", "ime", "flick", "osc"],
+  "min_wristrig_version": "0.1.0",
+  "icon": "keyboard",
+  "command": "wristrig-keyboard.exe",
+  "args": [],
+  "keys": {
+    "preview": "string",
+    "status": "string",
+    "mode_label": "string",
+    "is_osc": "bool",
+    "layout_label": "string",
+    "lang_label": "string",
+    "enter_label": "string",
+    "shift_label": "string",
+    "ctrl_label": "string",
+    "alt_label": "string",
+    "win_label": "string",
+    "shift_on": "bool",
+    "ctrl_on": "bool",
+    "alt_on": "bool",
+    "win_on": "bool",
+    "k_1": "string",
+    "k_2": "string",
+    "k_3": "string",
+    "k_4": "string",
+    "k_5": "string",
+    "k_6": "string",
+    "k_7": "string",
+    "k_8": "string",
+    "k_9": "string",
+    "k_0": "string",
+    "k_r1_0": "string",
+    "k_r1_11": "string",
+    "k_r1_12": "string",
+    "k_r2_10": "string",
+    "k_r2_11": "string",
+    "k_r2_12": "string",
+    "k_r3_9": "string",
+    "k_r3_10": "string",
+    "k_r4_7": "string",
+    "k_r4_8": "string",
+    "k_r4_9": "string",
+    "k_mod_l1": "string",
+    "k_mod_r1": "string"
+  },
+  "settings": [
+    {
+      "key": "layout",
+      "label": "Layout",
+      "kind": "select",
+      "options": ["US TKL", "JIS TKL"],
+      "default": "US TKL"
+    },
+    {
+      "key": "input_mode",
+      "label": "Input Mode",
+      "kind": "select",
+      "options": ["PC Keys", "VRChat OSC"],
+      "default": "PC Keys"
+    },
+    {
+      "key": "language",
+      "label": "OSC Language",
+      "kind": "select",
+      "options": ["EN", "JA (Romaji)"],
+      "default": "EN"
+    },
+    {
+      "key": "key_sound",
+      "label": "Key Click Sound",
+      "kind": "toggle",
+      "default": true
+    }
+  ],
+  "actions": {
+    "open": {
+      "label": "Keyboard",
+      "presentation": "floating",
+      "floating": {
+        "title": "Keyboard",
+        "width_meters": 0.78,
+        "distance_meters": 0.68,
+        "curvature": 0.05,
+        "canvas_width": 1120,
+        "canvas_height": 428,
+        "default_state": "tkl",
+        "state_sizes": {
+          "tkl":   { "width_meters": 0.78, "canvas_width": 1120, "canvas_height": 428 },
+          "flick": { "width_meters": 0.36, "canvas_width": 500,  "canvas_height": 412 }
+        },
+        "content": {
+          "type": "col",
+          "gap": 8,
+          "children": [
+            {
+              "type": "row",
+              "gap": 6,
+              "align": "center",
+              "justify": "end",
+              "children": [
+                {
+                  "type": "row",
+                  "flex": 1,
+                  "h": 36,
+                  "padding": 10,
+                  "align": "center",
+                  "card": "surface",
+                  "radius": 10,
+                  "visible_if": "keyboard.is_osc",
+                  "children": [
+                    { "type": "text", "flex": 1, "text": "{keyboard.preview}", "size": 13.5, "color": "text" },
+                    { "type": "text", "text": "{keyboard.status}", "size": 11, "font": "mono", "color": "muted" }
+                  ]
+                },
+                { "type": "button", "w": 76, "h": 36, "shape": "pill", "font_size": 12.5, "visible_if": "keyboard.is_osc", "label": "{keyboard.lang_label}", "on_click": "widget:keyboard:lang_toggle" },
+                { "type": "button", "w": 64, "h": 36, "shape": "pill", "font_size": 12.5, "label": "Copy",  "on_click": "widget:keyboard:copy" },
+                { "type": "button", "w": 68, "h": 36, "shape": "pill", "font_size": 12.5, "label": "Paste", "on_click": "widget:keyboard:paste" },
+                { "type": "button", "w": 102, "h": 36, "shape": "pill", "font_size": 12.5, "label": "{keyboard.mode_label}", "on_click": "widget:keyboard:mode_toggle" }
+              ]
+            },
+            { "type": "state_switch" }
+          ]
+        },
+        "states": {
+          "tkl": {
+            "type": "row",
+            "gap": 14,
+            "children": [
+              {
+                "type": "col",
+                "flex": 1,
+                "gap": 5,
+                "children": [
+                  {
+                    "type": "row",
+                    "gap": 4,
+                    "children": [
+                      { "type": "button", "w": 56, "h": 36, "label": "Esc", "on_click": "widget:keyboard:esc" },
+                      { "type": "spacer", "w": 14 },
+                      { "type": "button", "flex": 1, "h": 36, "label": "F1",  "on_click": "widget:keyboard:f1" },
+                      { "type": "button", "flex": 1, "h": 36, "label": "F2",  "on_click": "widget:keyboard:f2" },
+                      { "type": "button", "flex": 1, "h": 36, "label": "F3",  "on_click": "widget:keyboard:f3" },
+                      { "type": "button", "flex": 1, "h": 36, "label": "F4",  "on_click": "widget:keyboard:f4" },
+                      { "type": "spacer", "w": 10 },
+                      { "type": "button", "flex": 1, "h": 36, "label": "F5",  "on_click": "widget:keyboard:f5" },
+                      { "type": "button", "flex": 1, "h": 36, "label": "F6",  "on_click": "widget:keyboard:f6" },
+                      { "type": "button", "flex": 1, "h": 36, "label": "F7",  "on_click": "widget:keyboard:f7" },
+                      { "type": "button", "flex": 1, "h": 36, "label": "F8",  "on_click": "widget:keyboard:f8" },
+                      { "type": "spacer", "w": 10 },
+                      { "type": "button", "flex": 1, "h": 36, "label": "F9",  "on_click": "widget:keyboard:f9" },
+                      { "type": "button", "flex": 1, "h": 36, "label": "F10", "on_click": "widget:keyboard:f10" },
+                      { "type": "button", "flex": 1, "h": 36, "label": "F11", "on_click": "widget:keyboard:f11" },
+                      { "type": "button", "flex": 1, "h": 36, "label": "F12", "on_click": "widget:keyboard:f12" }
+                    ]
+                  },
+                  {
+                    "type": "row",
+                    "gap": 4,
+                    "children": [
+                      { "type": "button", "flex": 1, "h": 44, "label": "{keyboard.k_r1_0}",  "on_click": "widget:keyboard:r1_0" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "{keyboard.k_1}", "on_click": "widget:keyboard:1" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "{keyboard.k_2}", "on_click": "widget:keyboard:2" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "{keyboard.k_3}", "on_click": "widget:keyboard:3" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "{keyboard.k_4}", "on_click": "widget:keyboard:4" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "{keyboard.k_5}", "on_click": "widget:keyboard:5" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "{keyboard.k_6}", "on_click": "widget:keyboard:6" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "{keyboard.k_7}", "on_click": "widget:keyboard:7" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "{keyboard.k_8}", "on_click": "widget:keyboard:8" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "{keyboard.k_9}", "on_click": "widget:keyboard:9" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "{keyboard.k_0}", "on_click": "widget:keyboard:0" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "{keyboard.k_r1_11}", "on_click": "widget:keyboard:r1_11" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "{keyboard.k_r1_12}", "on_click": "widget:keyboard:r1_12" },
+                      { "type": "button", "w": 84,   "h": 44, "label": "Bksp", "on_click": "widget:keyboard:bs" }
+                    ]
+                  },
+                  {
+                    "type": "row",
+                    "gap": 4,
+                    "children": [
+                      { "type": "button", "w": 72,   "h": 44, "label": "Tab", "on_click": "widget:keyboard:tab" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "Q", "on_click": "widget:keyboard:q" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "W", "on_click": "widget:keyboard:w" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "E", "on_click": "widget:keyboard:e" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "R", "on_click": "widget:keyboard:r" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "T", "on_click": "widget:keyboard:t" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "Y", "on_click": "widget:keyboard:y" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "U", "on_click": "widget:keyboard:u" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "I", "on_click": "widget:keyboard:i" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "O", "on_click": "widget:keyboard:o" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "P", "on_click": "widget:keyboard:p" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "{keyboard.k_r2_10}", "on_click": "widget:keyboard:r2_10" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "{keyboard.k_r2_11}", "on_click": "widget:keyboard:r2_11" },
+                      { "type": "button", "w": 68,   "h": 44, "label": "{keyboard.k_r2_12}", "on_click": "widget:keyboard:r2_12" }
+                    ]
+                  },
+                  {
+                    "type": "row",
+                    "gap": 4,
+                    "children": [
+                      { "type": "button", "w": 84,   "h": 44, "label": "Caps", "on_click": "widget:keyboard:caps" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "A", "on_click": "widget:keyboard:a" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "S", "on_click": "widget:keyboard:s" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "D", "on_click": "widget:keyboard:d" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "F", "on_click": "widget:keyboard:f" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "G", "on_click": "widget:keyboard:g" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "H", "on_click": "widget:keyboard:h" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "J", "on_click": "widget:keyboard:j" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "K", "on_click": "widget:keyboard:k" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "L", "on_click": "widget:keyboard:l" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "{keyboard.k_r3_9}",  "on_click": "widget:keyboard:r3_9" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "{keyboard.k_r3_10}", "on_click": "widget:keyboard:r3_10" },
+                      { "type": "button", "w": 106,  "h": 44, "label": "{keyboard.enter_label}", "on_click": "widget:keyboard:enter" }
+                    ]
+                  },
+                  {
+                    "type": "row",
+                    "gap": 4,
+                    "children": [
+                      { "type": "button", "w": 112,  "h": 44, "status_key": "keyboard.shift_on", "label": "{keyboard.shift_label}", "on_click": "widget:keyboard:shift" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "Z", "on_click": "widget:keyboard:z" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "X", "on_click": "widget:keyboard:x" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "C", "on_click": "widget:keyboard:c" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "V", "on_click": "widget:keyboard:v" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "B", "on_click": "widget:keyboard:b" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "N", "on_click": "widget:keyboard:n" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "M", "on_click": "widget:keyboard:m" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "{keyboard.k_r4_7}", "on_click": "widget:keyboard:r4_7" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "{keyboard.k_r4_8}", "on_click": "widget:keyboard:r4_8" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "{keyboard.k_r4_9}", "on_click": "widget:keyboard:r4_9" },
+                      { "type": "button", "w": 128,  "h": 44, "status_key": "keyboard.shift_on", "label": "{keyboard.shift_label}", "on_click": "widget:keyboard:shift" }
+                    ]
+                  },
+                  {
+                    "type": "row",
+                    "gap": 4,
+                    "children": [
+                      { "type": "button", "w": 68,   "h": 44, "status_key": "keyboard.ctrl_on", "label": "{keyboard.ctrl_label}", "on_click": "widget:keyboard:ctrl" },
+                      { "type": "button", "w": 58,   "h": 44, "status_key": "keyboard.win_on",  "label": "{keyboard.win_label}",  "on_click": "widget:keyboard:win" },
+                      { "type": "button", "w": 68,   "h": 44, "status_key": "keyboard.alt_on",  "label": "{keyboard.k_mod_l1}",   "on_click": "widget:keyboard:mod_l1" },
+                      { "type": "button", "w": 74,   "h": 44, "label": "🌐 あ",                  "on_click": "set_state:flick" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "Space",                 "on_click": "widget:keyboard:space" },
+                      { "type": "button", "w": 72,   "h": 44, "label": "{keyboard.k_mod_r1}",   "on_click": "widget:keyboard:mod_r1" },
+                      { "type": "button", "w": 62,   "h": 44, "status_key": "keyboard.alt_on",  "label": "{keyboard.alt_label}",  "on_click": "widget:keyboard:alt" },
+                      { "type": "button", "w": 68,   "h": 44, "status_key": "keyboard.ctrl_on", "label": "{keyboard.ctrl_label}", "on_click": "widget:keyboard:ctrl" }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "col",
+                "w": 182,
+                "gap": 5,
+                "children": [
+                  {
+                    "type": "row",
+                    "gap": 4,
+                    "children": [
+                      { "type": "button", "flex": 1, "h": 36, "label": "Prt", "on_click": "widget:keyboard:prtsc" },
+                      { "type": "button", "flex": 1, "h": 36, "label": "Scr", "on_click": "widget:keyboard:scrlk" },
+                      { "type": "button", "flex": 1, "h": 36, "label": "Pau", "on_click": "widget:keyboard:pause" }
+                    ]
+                  },
+                  {
+                    "type": "row",
+                    "gap": 4,
+                    "children": [
+                      { "type": "button", "flex": 1, "h": 44, "label": "Ins",  "on_click": "widget:keyboard:ins" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "Home", "on_click": "widget:keyboard:home" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "PgUp", "on_click": "widget:keyboard:pgup" }
+                    ]
+                  },
+                  {
+                    "type": "row",
+                    "gap": 4,
+                    "children": [
+                      { "type": "button", "flex": 1, "h": 44, "label": "Del",  "on_click": "widget:keyboard:del" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "End",  "on_click": "widget:keyboard:end" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "PgDn", "on_click": "widget:keyboard:pgdn" }
+                    ]
+                  },
+                  { "type": "spacer", "h": 44 },
+                  {
+                    "type": "row",
+                    "gap": 4,
+                    "children": [
+                      { "type": "spacer", "flex": 1 },
+                      { "type": "button", "flex": 1, "h": 44, "label": "↑", "on_click": "widget:keyboard:up" },
+                      { "type": "spacer", "flex": 1 }
+                    ]
+                  },
+                  {
+                    "type": "row",
+                    "gap": 4,
+                    "children": [
+                      { "type": "button", "flex": 1, "h": 44, "label": "←", "on_click": "widget:keyboard:left" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "↓", "on_click": "widget:keyboard:down" },
+                      { "type": "button", "flex": 1, "h": 44, "label": "→", "on_click": "widget:keyboard:right" }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "flick": {
+            "type": "row",
+            "justify": "center",
+            "children": [
+              {
+                "type": "col",
+                "w": 468,
+                "gap": 6,
+                "children": [
+                  {
+                    "type": "row",
+                    "gap": 6,
+                    "children": [
+                      { "type": "button", "w": 82, "h": 64, "label": "←",       "on_click": "widget:keyboard:left" },
+                      { "type": "button", "w": 92, "h": 64, "font_size": 22, "label": "あ", "on_click": "flick:keyboard:f_a" },
+                      { "type": "button", "w": 92, "h": 64, "font_size": 22, "label": "か", "on_click": "flick:keyboard:f_ka" },
+                      { "type": "button", "w": 92, "h": 64, "font_size": 22, "label": "さ", "on_click": "flick:keyboard:f_sa" },
+                      { "type": "button", "w": 86, "h": 64, "font_size": 13, "label": "⌫ Bksp",  "on_click": "widget:keyboard:bs" }
+                    ]
+                  },
+                  {
+                    "type": "row",
+                    "gap": 6,
+                    "children": [
+                      { "type": "button", "w": 82, "h": 64, "label": "→",       "on_click": "widget:keyboard:right" },
+                      { "type": "button", "w": 92, "h": 64, "font_size": 22, "label": "た", "on_click": "flick:keyboard:f_ta" },
+                      { "type": "button", "w": 92, "h": 64, "font_size": 22, "label": "な", "on_click": "flick:keyboard:f_na" },
+                      { "type": "button", "w": 92, "h": 64, "font_size": 22, "label": "は", "on_click": "flick:keyboard:f_ha" },
+                      { "type": "button", "w": 86, "h": 64, "font_size": 13, "label": "Space",   "on_click": "widget:keyboard:space" }
+                    ]
+                  },
+                  {
+                    "type": "row",
+                    "gap": 6,
+                    "children": [
+                      { "type": "button", "w": 82, "h": 64, "font_size": 14, "label": "゛゜小",   "on_click": "widget:keyboard:f_mod" },
+                      { "type": "button", "w": 92, "h": 64, "font_size": 22, "label": "ま", "on_click": "flick:keyboard:f_ma" },
+                      { "type": "button", "w": 92, "h": 64, "font_size": 22, "label": "や", "on_click": "flick:keyboard:f_ya" },
+                      { "type": "button", "w": 92, "h": 64, "font_size": 22, "label": "ら", "on_click": "flick:keyboard:f_ra" },
+                      { "type": "button", "w": 86, "h": 64, "font_size": 14, "label": "変換",     "on_click": "widget:keyboard:convert" }
+                    ]
+                  },
+                  {
+                    "type": "row",
+                    "gap": 6,
+                    "children": [
+                      { "type": "button", "w": 82, "h": 64, "font_size": 13, "label": "🌐 ABC",   "on_click": "set_state:tkl" },
+                      { "type": "button", "w": 92, "h": 64, "font_size": 22, "label": "わ", "on_click": "flick:keyboard:f_wa" },
+                      { "type": "button", "w": 92, "h": 64, "font_size": 22, "label": "、", "on_click": "flick:keyboard:f_punc" },
+                      { "type": "button", "w": 92, "h": 64, "font_size": 13, "label": "Undo",    "on_click": "widget:keyboard:undo" },
+                      { "type": "button", "w": 86, "h": 64, "font_size": 13, "label": "{keyboard.enter_label}", "on_click": "widget:keyboard:enter" }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

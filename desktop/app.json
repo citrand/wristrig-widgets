@@ -1,0 +1,171 @@
+{
+  "id": "desktop",
+  "name": "Desktop",
+  "version": "3.0.0",
+  "author": "WristRig Contributors",
+  "license": "MIT",
+  "description": "Zero-copy GPU PC window capture (up to 4 windows) and native VR PWA App creator/host.",
+  "tags": ["desktop", "window", "pwa", "browser", "utility"],
+  "min_wristrig_version": "0.1.0",
+  "icon": "monitor",
+  "command": "wristrig-desktop.exe",
+  "args": [],
+  "keys": {
+    "s1_title": "string",
+    "s1_counter": "string",
+    "s1_status": "string",
+    "s1_gpu_handle": "number",
+    "s1_gpu_w": "number",
+    "s1_gpu_h": "number",
+    "s2_title": "string",
+    "s2_counter": "string",
+    "s2_status": "string",
+    "s2_gpu_handle": "number",
+    "s2_gpu_w": "number",
+    "s2_gpu_h": "number",
+    "s3_title": "string",
+    "s3_counter": "string",
+    "s3_status": "string",
+    "s3_gpu_handle": "number",
+    "s3_gpu_w": "number",
+    "s3_gpu_h": "number",
+    "s4_title": "string",
+    "s4_counter": "string",
+    "s4_status": "string",
+    "s4_gpu_handle": "number",
+    "s4_gpu_w": "number",
+    "s4_gpu_h": "number",
+    "sources": "list",
+    "pwa_url": "string",
+    "pwa_engine": "string",
+    "pwa_status": "string"
+  },
+  "settings": [
+    {
+      "key": "fps",
+      "label": "Capture FPS",
+      "kind": "select",
+      "options": ["30", "60", "90"],
+      "default": "60"
+    },
+    {
+      "key": "allow_click",
+      "label": "VR Click/Scroll",
+      "kind": "toggle",
+      "default": true
+    },
+    {
+      "key": "pwa_mode",
+      "label": "PWA Window Mode",
+      "kind": "select",
+      "options": ["PWA App", "Full Browser"],
+      "default": "PWA App"
+    }
+  ],
+  "actions": {
+    "open": {
+      "label": "Desktop",
+      "presentation": "floating",
+      "floating": {
+        "title": "Desktop",
+        "multi_instance": true,
+        "width_meters": 0.92,
+        "distance_meters": 0.95,
+        "curvature": 0.04,
+        "canvas_width": 980,
+        "canvas_height": 360,
+        "default_state": "window",
+        "video_source": {
+          "handle_key": "desktop.s{instance}_gpu_handle",
+          "width_key": "desktop.s{instance}_gpu_w",
+          "height_key": "desktop.s{instance}_gpu_h",
+          "widget_id": "desktop",
+          "target": "slot_{instance}"
+        },
+        "content": {
+          "type": "state_switch"
+        },
+        "states": {
+          "window": {
+            "type": "row",
+            "gap": 8,
+            "align": "center",
+            "children": [
+              { "type": "button", "flex": 1, "h": 44, "shape": "pill", "label": "▼  {desktop.s{instance}_title}", "sublabel": "{desktop.s{instance}_counter} • {desktop.s{instance}_status}", "on_click": "set_state:picker" },
+              { "type": "button", "w": 92,  "h": 44, "shape": "pill", "label": "Refresh", "on_click": "widget:desktop:refresh_{instance}" },
+              { "type": "button", "w": 88,  "h": 44, "shape": "pill", "label": "+ PWA",   "on_click": "set_state:pwa" },
+              { "type": "button", "w": 84,  "h": 44, "shape": "pill", "label": "+ New",   "on_click": "open_widget_float_new:desktop" }
+            ]
+          },
+          "picker": {
+            "type": "col",
+            "gap": 8,
+            "children": [
+              {
+                "type": "row",
+                "gap": 8,
+                "align": "center",
+                "children": [
+                  { "type": "button", "w": 86, "h": 38, "shape": "pill", "label": "Back",    "on_click": "set_state:window" },
+                  { "type": "text", "flex": 1, "text": "Select Display or Window", "size": 14, "color": "muted" },
+                  { "type": "button", "w": 96, "h": 38, "shape": "pill", "label": "Refresh", "on_click": "widget:desktop:refresh_{instance}" }
+                ]
+              },
+              {
+                "type": "list",
+                "h": 258,
+                "items_key": "desktop.sources",
+                "title": "DISPLAYS & WINDOWS",
+                "empty_text": "No displays or windows found.",
+                "on_item_click": "widget:desktop:pick_{instance}_{index}",
+                "after_click_state": "window"
+              }
+            ]
+          },
+          "pwa": {
+            "type": "col",
+            "gap": 8,
+            "children": [
+              {
+                "type": "row",
+                "gap": 8,
+                "align": "center",
+                "children": [
+                  { "type": "button", "w": 80, "h": 42, "shape": "pill", "label": "Back", "on_click": "set_state:window" },
+                  {
+                    "type": "row",
+                    "flex": 1,
+                    "h": 42,
+                    "padding": 10,
+                    "align": "center",
+                    "card": "surface",
+                    "radius": 14,
+                    "children": [
+                      { "type": "text", "flex": 1, "text": "{desktop.pwa_url}", "size": 14, "font": "mono", "color": "text" },
+                      { "type": "text", "text": "{desktop.pwa_status}", "size": 12, "color": "accent" }
+                    ]
+                  },
+                  { "type": "button", "w": 116, "h": 42, "shape": "pill", "label": "Paste URL",  "on_click": "widget:desktop:pwa_paste" },
+                  { "type": "button", "w": 134, "h": 42, "shape": "pill", "label": "Create PWA", "on_click": "widget:desktop:pwa_create" }
+                ]
+              },
+              {
+                "type": "row",
+                "gap": 8,
+                "align": "center",
+                "children": [
+                  { "type": "button", "w": 76,  "h": 38, "shape": "pill", "label": "X",        "on_click": "widget:desktop:pwa_preset_x" },
+                  { "type": "button", "w": 104, "h": 38, "shape": "pill", "label": "YouTube",  "on_click": "widget:desktop:pwa_preset_youtube" },
+                  { "type": "button", "w": 108, "h": 38, "shape": "pill", "label": "YT Music", "on_click": "widget:desktop:pwa_preset_ytmusic" },
+                  { "type": "button", "w": 98,  "h": 38, "shape": "pill", "label": "Discord",  "on_click": "widget:desktop:pwa_preset_discord" },
+                  { "type": "button", "w": 96,  "h": 38, "shape": "pill", "label": "VRChat",   "on_click": "widget:desktop:pwa_preset_vrchat" },
+                  { "type": "button", "flex": 1, "h": 38, "shape": "pill", "label": "Browser: {desktop.pwa_engine}", "on_click": "widget:desktop:pwa_cycle_browser" }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

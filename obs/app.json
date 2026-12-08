@@ -1,0 +1,110 @@
+{
+  "id": "obs",
+  "name": "OBS Remote",
+  "version": "1.0.0",
+  "author": "WristRig Contributors",
+  "license": "MIT",
+  "description": "Control OBS Studio streaming, recording, replay buffer, and scenes directly from VR via OBS WebSocket v5.",
+  "tags": ["obs", "streaming", "recording", "broadcast"],
+  "min_wristrig_version": "0.1.0",
+  "icon": "camera",
+  "command": "wristrig-obs.exe",
+  "args": [],
+  "env": {
+    "WRISTRIG_OBS_PASSWORD": ""
+  },
+  "keys": {
+    "obs_status": "string",
+    "stream_state": "string",
+    "stream_label": "string",
+    "record_state": "string",
+    "record_label": "string",
+    "scene": "string",
+    "last_msg": "string"
+  },
+  "settings": [
+    {
+      "key": "port",
+      "label": "OBS WS Port",
+      "kind": "select",
+      "options": ["4455", "4456", "4444"],
+      "default": "4455"
+    }
+  ],
+  "embeds": {
+    "default": {
+      "type": "row",
+      "h": 62,
+      "padding": 10,
+      "gap": 8,
+      "align": "center",
+      "card": "surface",
+      "radius": 18,
+      "children": [
+        { "type": "icon", "name": "camera", "size": 22, "color": "accent" },
+        {
+          "type": "col",
+          "flex": 1,
+          "gap": 2,
+          "children": [
+            { "type": "text", "text": "OBS • {obs.scene}", "size": 13.5, "color": "text" },
+            { "type": "text", "text": "Stream: {obs.stream_state}  •  Rec: {obs.record_state}", "size": 11, "font": "mono", "color": "muted" }
+          ]
+        },
+        { "type": "button", "w": 84, "h": 36, "shape": "pill", "label": "{obs.stream_label}", "on_click": "widget:obs:toggle_stream" },
+        { "type": "button", "w": 78, "h": 36, "shape": "pill", "label": "{obs.record_label}", "on_click": "widget:obs:toggle_record" }
+      ]
+    }
+  },
+  "actions": {
+    "open": {
+      "label": "OBS Remote",
+      "presentation": "floating",
+      "floating": {
+        "title": "OBS Remote",
+        "width_meters": 0.48,
+        "distance_meters": 0.72,
+        "curvature": 0.05,
+        "canvas_width": 580,
+        "canvas_height": 252,
+        "content": {
+          "type": "col",
+          "gap": 10,
+          "children": [
+            {
+              "type": "row",
+              "gap": 8,
+              "padding": 12,
+              "align": "center",
+              "card": "surface",
+              "radius": 16,
+              "children": [
+                { "type": "text", "flex": 1, "text": "Scene: {obs.scene}", "size": 15, "color": "text" },
+                { "type": "text", "text": "{obs.obs_status}", "size": 11, "font": "mono", "color": "accent" }
+              ]
+            },
+            {
+              "type": "row",
+              "gap": 10,
+              "align": "center",
+              "children": [
+                { "type": "button", "flex": 1, "h": 50, "shape": "pill", "badge": "{obs.stream_state}", "label": "{obs.stream_label}", "on_click": "widget:obs:toggle_stream" },
+                { "type": "button", "flex": 1, "h": 50, "shape": "pill", "badge": "{obs.record_state}", "label": "{obs.record_label}", "on_click": "widget:obs:toggle_record" }
+              ]
+            },
+            {
+              "type": "row",
+              "gap": 8,
+              "align": "center",
+              "children": [
+                { "type": "button", "w": 110, "h": 42, "shape": "pill", "label": "< Scene",     "on_click": "widget:obs:prev_scene" },
+                { "type": "button", "flex": 1, "h": 42, "shape": "pill", "label": "Save Replay", "on_click": "widget:obs:save_replay" },
+                { "type": "button", "w": 110, "h": 42, "shape": "pill", "label": "Scene >",     "on_click": "widget:obs:next_scene" }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+}

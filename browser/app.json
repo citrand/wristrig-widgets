@@ -1,0 +1,105 @@
+{
+  "id": "browser",
+  "name": "Browser",
+  "version": "2.0.0",
+  "author": "WristRig Contributors",
+  "license": "MIT",
+  "description": "Real Edge/Chrome/Brave VR browser with PWA app mode, Full Browser mode, 90Hz WGC GPU zero-copy capture, and 1-tap PWA App pinning.",
+  "tags": ["browser", "web", "pwa", "edge"],
+  "min_wristrig_version": "0.1.0",
+  "icon": "browser",
+  "command": "wristrig-browser.exe",
+  "args": [],
+  "keys": {
+    "title": "string",
+    "host": "string",
+    "url": "string",
+    "engine": "string",
+    "status": "string",
+    "gpu_handle": "number",
+    "gpu_w": "number",
+    "gpu_h": "number"
+  },
+  "settings": [
+    {
+      "key": "window_mode",
+      "label": "Window Mode",
+      "kind": "select",
+      "options": ["PWA App", "Full Browser"],
+      "default": "PWA App"
+    },
+    {
+      "key": "allow_click",
+      "label": "VR Click/Scroll",
+      "kind": "toggle",
+      "default": true
+    }
+  ],
+  "actions": {
+    "open": {
+      "label": "Browser",
+      "presentation": "floating",
+      "floating": {
+        "title": "Browser",
+        "width_meters": 0.96,
+        "distance_meters": 0.95,
+        "curvature": 0.06,
+        "canvas_width": 980,
+        "canvas_height": 204,
+        "video_source": {
+          "handle_key": "browser.gpu_handle",
+          "width_key": "browser.gpu_w",
+          "height_key": "browser.gpu_h",
+          "widget_id": "browser",
+          "target": "viewport"
+        },
+        "content": {
+          "type": "col",
+          "gap": 8,
+          "children": [
+            {
+              "type": "row",
+              "gap": 6,
+              "align": "center",
+              "children": [
+                { "type": "button", "w": 48, "h": 42, "shape": "pill", "label": "<", "on_click": "widget:browser:back" },
+                { "type": "button", "w": 48, "h": 42, "shape": "pill", "label": ">", "on_click": "widget:browser:forward" },
+                { "type": "button", "w": 48, "h": 42, "shape": "pill", "label": "↻", "on_click": "widget:browser:reload" },
+                {
+                  "type": "row",
+                  "flex": 1,
+                  "h": 42,
+                  "padding": 12,
+                  "align": "center",
+                  "card": "surface",
+                  "radius": 16,
+                  "children": [
+                    { "type": "text", "flex": 1, "text": "{browser.title}", "size": 14.5, "color": "text" },
+                    { "type": "text", "text": "{browser.engine} • {browser.status}", "size": 11.5, "font": "mono", "color": "muted" }
+                  ]
+                },
+                { "type": "button", "w": 106, "h": 42, "shape": "pill", "label": "{browser.engine}", "on_click": "widget:browser:cycle_browser" },
+                { "type": "button", "w": 88,  "h": 42, "shape": "pill", "label": "Paste URL", "on_click": "widget:browser:open_clipboard" },
+                { "type": "button", "w": 92,  "h": 42, "shape": "pill", "label": "+ Pin PWA", "on_click": "widget:browser:pin_pwa" },
+                { "type": "button", "w": 78,  "h": 42, "shape": "pill", "label": "Full Win",  "on_click": "widget:browser:open_full" }
+              ]
+            },
+            {
+              "type": "row",
+              "gap": 8,
+              "align": "center",
+              "children": [
+                { "type": "button", "flex": 1, "h": 36, "shape": "pill", "label": "X",        "on_click": "widget:browser:nav_x" },
+                { "type": "button", "flex": 1, "h": 36, "shape": "pill", "label": "YouTube",  "on_click": "widget:browser:nav_youtube" },
+                { "type": "button", "flex": 1, "h": 36, "shape": "pill", "label": "YT Music", "on_click": "widget:browser:nav_ytmusic" },
+                { "type": "button", "flex": 1, "h": 36, "shape": "pill", "label": "Discord",  "on_click": "widget:browser:nav_discord" },
+                { "type": "button", "flex": 1, "h": 36, "shape": "pill", "label": "Google",   "on_click": "widget:browser:nav_google" },
+                { "type": "button", "flex": 1, "h": 36, "shape": "pill", "label": "VRChat",   "on_click": "widget:browser:nav_vrchat" }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+}

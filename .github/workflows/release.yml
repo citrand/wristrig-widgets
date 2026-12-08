@@ -1,0 +1,51 @@
+name: Release Official WristRig Apps
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-apps:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Official Apps
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build All Official Apps
+        run: cargo build --release
+
+      - name: Package Individual App ZIPs
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          foreach ($app in @("keyboard", "desktop", "media", "obs")) {
+            $stage = Join-Path "dist" $app
+            New-Item -ItemType Directory -Force -Path $stage | Out-Null
+            Copy-Item -Force "$app\app.json" $stage
+            if (Test-Path "$app\layouts") { Copy-Item -Recurse -Force "$app\layouts" $stage }
+            Copy-Item -Force "target\release\wristrig-$app.exe" $stage
+            Compress-Archive -Path $stage -DestinationPath "dist\wristrig-$app.zip" -Force
+          }
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          files: dist/wristrig-*.zip
