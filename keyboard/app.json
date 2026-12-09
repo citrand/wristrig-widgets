@@ -1,7 +1,7 @@
 {
   "id": "keyboard",
   "name": "Keyboard",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "author": "WristRig Contributors",
   "license": "MIT",
   "description": "Standard Tenkeyless (TKL) + Japanese Flick VR keyboard with externalized US/JIS layout JSONs, Copy/Paste, OS IME, and VRChat OSC mode.",
@@ -75,6 +75,28 @@
     {
       "key": "key_sound",
       "label": "Key Click Sound",
+      "kind": "toggle",
+      "default": true
+    },
+    {
+      "key": "sound_type",
+      "label": "Sound Type",
+      "kind": "select",
+      "options": ["Thock", "Clack", "Soft"],
+      "default": "Thock"
+    },
+    {
+      "key": "sound_volume",
+      "label": "Sound Volume",
+      "kind": "number",
+      "min": 0,
+      "max": 100,
+      "step": 10,
+      "default": 70
+    },
+    {
+      "key": "hover_sound",
+      "label": "Hover Sound",
       "kind": "toggle",
       "default": true
     }

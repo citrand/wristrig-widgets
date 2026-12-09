@@ -10,13 +10,22 @@ use std::collections::HashMap;
 use std::fs;
 use std::net::UdpSocket;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use rosc::{OscMessage, OscPacket, OscType};
 use serde_json::{Value, json};
 use tokio::time::sleep;
 use tokio_tungstenite::{connect_async, tungstenite::Message};
+
+mod sfx;
+
+/// Default `sound_volume` setting (percent). Must match the default in `app.json`.
+const DEFAULT_SOUND_VOLUME: f32 = 70.0;
+/// Minimum spacing between hover ticks so a fast sweep does not smear into hiss.
+const HOVER_SOUND_MIN_INTERVAL: Duration = Duration::from_millis(20);
+/// Pitch multiplier for large keys (space, enter, backspace), which sound deeper on real boards.
+const LARGE_KEY_PITCH: f32 = 0.84;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum InputMode {
@@ -161,6 +170,13 @@ struct KeyboardState {
     romaji: String,
     status: String,
     key_sound: bool,
+    hover_sound: bool,
+    sound_preset: sfx::Preset,
+    /// Linear output gain derived from the `sound_volume` percentage setting.
+    sound_gain: f32,
+    last_hover_sound: Option<Instant>,
+    #[cfg(windows)]
+    sfx: sfx::KeySfx,
     osc_target: String,
     osc_sock: Option<UdpSocket>,
 }
@@ -190,9 +206,53 @@ impl KeyboardState {
             romaji: String::new(),
             status: "Ready".to_string(),
             key_sound: true,
+            hover_sound: true,
+            sound_preset: sfx::THOCK,
+            sound_gain: DEFAULT_SOUND_VOLUME / 100.0,
+            last_hover_sound: None,
+            #[cfg(windows)]
+            sfx: sfx::KeySfx::new(),
             osc_target,
             osc_sock,
         }
+    }
+
+    /// Play the key-press sound for a clicked/flicked target.
+    fn play_press_sound(&self, target: &str) {
+        if !self.key_sound || self.sound_gain <= 0.0 {
+            return;
+        }
+        let large = matches!(target, "space" | "enter" | "shift_enter" | "bs");
+        let pitch = sfx::key_pitch(target) * if large { LARGE_KEY_PITCH } else { 1.0 };
+        #[cfg(windows)]
+        self.sfx.press(self.sound_preset, pitch, self.sound_gain);
+        #[cfg(not(windows))]
+        let _ = pitch;
+    }
+
+    /// Pointer moved onto `target`: play the slide tick and make sure the audio device is open
+    /// before the click that usually follows.
+    fn handle_hover(&mut self, target: &str) {
+        if !self.key_sound || self.sound_gain <= 0.0 {
+            return;
+        }
+        #[cfg(windows)]
+        self.sfx.warm_up();
+        if !self.hover_sound {
+            return;
+        }
+        let now = Instant::now();
+        if self
+            .last_hover_sound
+            .is_some_and(|prev| now.duration_since(prev) < HOVER_SOUND_MIN_INTERVAL)
+        {
+            return;
+        }
+        self.last_hover_sound = Some(now);
+        #[cfg(windows)]
+        self.sfx.slide(sfx::key_pitch(target), self.sound_gain);
+        #[cfg(not(windows))]
+        let _ = target;
     }
 
     fn active_layout(&self) -> Option<&ExternalLayout> {
@@ -233,12 +293,37 @@ impl KeyboardState {
     }
 
     fn handle_setting_changed(&mut self, key: &str, value: Option<&Value>) {
-        if key == "key_sound" {
-            if let Some(b) = value.and_then(|v| v.as_bool()) {
-                self.key_sound = b;
-                self.status = if b { "Sound ON" } else { "Sound OFF" }.to_string();
+        match key {
+            "key_sound" => {
+                if let Some(b) = value.and_then(Value::as_bool) {
+                    self.key_sound = b;
+                    self.status = if b { "Sound ON" } else { "Sound OFF" }.to_string();
+                }
+                return;
             }
-            return;
+            "hover_sound" => {
+                if let Some(b) = value.and_then(Value::as_bool) {
+                    self.hover_sound = b;
+                    self.status = if b { "Hover Sound ON" } else { "Hover Sound OFF" }.to_string();
+                }
+                return;
+            }
+            "sound_volume" => {
+                if let Some(pct) = value.and_then(Value::as_f64) {
+                    let pct = pct.clamp(0.0, 100.0);
+                    self.sound_gain = pct as f32 / 100.0;
+                    self.status = format!("Volume {pct:.0}%");
+                }
+                return;
+            }
+            "sound_type" => {
+                if let Some(preset) = value.and_then(Value::as_str).and_then(sfx::preset_by_name) {
+                    self.sound_preset = preset;
+                    self.status = format!("Sound: {}", value.and_then(Value::as_str).unwrap_or(""));
+                }
+                return;
+            }
+            _ => {}
         }
         let Some(val_str) = value.and_then(|v| v.as_str()) else {
             return;
@@ -281,11 +366,7 @@ impl KeyboardState {
     }
 
     fn handle_target(&mut self, target: &str) {
-        if self.key_sound {
-            let deep = matches!(target, "space" | "enter" | "shift_enter" | "bs");
-            #[cfg(windows)]
-            win32_sound::play_key_click(deep);
-        }
+        self.play_press_sound(target);
         match target {
             "mode_toggle" => {
                 self.flush_romaji();
@@ -651,10 +732,7 @@ impl KeyboardState {
         let Some(ch) = map_flick_kana(target, dir) else {
             return;
         };
-        if self.key_sound {
-            #[cfg(windows)]
-            win32_sound::play_key_click(false);
-        }
+        self.play_press_sound(target);
         self.flush_romaji();
         match self.mode {
             InputMode::PcKeys => {
@@ -993,152 +1071,6 @@ fn map_special_tkl_vk(key: &str) -> Option<(u16, &'static str)> {
         "right" => (0x27, "Right"),
         _ => return None,
     })
-}
-
-#[cfg(windows)]
-mod win32_sound {
-    use std::sync::OnceLock;
-
-    use windows::Win32::Media::Audio::{
-        PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT,
-    };
-    use windows::core::PCWSTR;
-
-    struct KeyWavBank {
-        normal: Vec<u8>,
-        deep: Vec<u8>,
-        hover: Vec<u8>,
-    }
-
-    static WAV_BANK: OnceLock<KeyWavBank> = OnceLock::new();
-    static LAST_HOVER_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-    fn write_wav_header(wav: &mut Vec<u8>, sample_rate: u32, data_bytes: u32) {
-        wav.extend_from_slice(b"RIFF");
-        wav.extend_from_slice(&(36 + data_bytes).to_le_bytes());
-        wav.extend_from_slice(b"WAVE");
-        wav.extend_from_slice(b"fmt ");
-        wav.extend_from_slice(&16u32.to_le_bytes());
-        wav.extend_from_slice(&1u16.to_le_bytes());
-        wav.extend_from_slice(&1u16.to_le_bytes());
-        wav.extend_from_slice(&sample_rate.to_le_bytes());
-        wav.extend_from_slice(&(sample_rate * 2).to_le_bytes());
-        wav.extend_from_slice(&2u16.to_le_bytes());
-        wav.extend_from_slice(&16u16.to_le_bytes());
-        wav.extend_from_slice(b"data");
-        wav.extend_from_slice(&data_bytes.to_le_bytes());
-    }
-
-    /// Synthesize a warm, deep "koto-koto" thocky mechanical keycap sound (lubed tactile / Topre feel).
-    fn synth_thock_wav(start_hz: f32, end_hz: f32, woody_hz: f32, duration_ms: u32, gain: f32) -> Vec<u8> {
-        let sample_rate = 44100u32;
-        let num_samples = (sample_rate * duration_ms / 1000) as usize;
-        let data_bytes = (num_samples * 2) as u32;
-        let mut wav = Vec::with_capacity(44 + data_bytes as usize);
-        write_wav_header(&mut wav, sample_rate, data_bytes);
-
-        let mut rng: u32 = 0x2468_ACE1;
-        let mut lp_noise = 0.0_f32;
-        let mut phase_body = 0.0_f32;
-        let mut phase_wood = 0.0_f32;
-        let dt = 1.0 / sample_rate as f32;
-
-        for i in 0..num_samples {
-            let t = i as f32 * dt;
-            rng = rng.wrapping_mul(1664525).wrapping_add(1013904223);
-            let raw_noise = ((rng >> 16) as f32 / 32768.0) - 1.0;
-            // Warm 1-pole low-pass filter on the transient so it sounds like PBT keycap, never metallic.
-            lp_noise = lp_noise * 0.78 + raw_noise * 0.22;
-
-            // Smooth pitch drop (gives the signature rounded "koto!" thock)
-            let pitch_env = (-t * 110.0).exp();
-            let cur_hz = end_hz + (start_hz - end_hz) * pitch_env;
-            phase_body += 2.0 * std::f32::consts::PI * cur_hz * dt;
-            phase_wood += 2.0 * std::f32::consts::PI * woody_hz * dt;
-
-            // Soft 1.2ms attack ramp to prevent harsh digital click
-            let attack = (t / 0.0012).min(1.0);
-            let env_body = (-t * 92.0).exp() * attack;
-            let env_wood = (-t * 185.0).exp() * attack;
-            let env_tap = (-t * 420.0).exp() * attack;
-
-            let sig = phase_body.sin() * env_body * 0.68
-                + phase_wood.sin() * env_wood * 0.28
-                + lp_noise * env_tap * 0.34;
-            let sample = (sig * gain * 32767.0).clamp(-32767.0, 32767.0) as i16;
-            wav.extend_from_slice(&sample.to_le_bytes());
-        }
-        wav
-    }
-
-    /// Synthesize a very light, woody "kara-kara" hover glide tick when sliding across keys.
-    fn synth_hover_wav() -> Vec<u8> {
-        let sample_rate = 44100u32;
-        let duration_ms = 14u32;
-        let num_samples = (sample_rate * duration_ms / 1000) as usize;
-        let data_bytes = (num_samples * 2) as u32;
-        let mut wav = Vec::with_capacity(44 + data_bytes as usize);
-        write_wav_header(&mut wav, sample_rate, data_bytes);
-
-        let dt = 1.0 / sample_rate as f32;
-        let mut rng: u32 = 0x9E37_79B9;
-        let mut lp = 0.0_f32;
-        for i in 0..num_samples {
-            let t = i as f32 * dt;
-            rng = rng.wrapping_mul(1664525).wrapping_add(1013904223);
-            let n = ((rng >> 16) as f32 / 32768.0) - 1.0;
-            lp = lp * 0.72 + n * 0.28;
-            let attack = (t / 0.0008).min(1.0);
-            let env = (-t * 280.0).exp() * attack;
-            let wood1 = (2.0 * std::f32::consts::PI * 560.0 * t).sin();
-            let wood2 = (2.0 * std::f32::consts::PI * 920.0 * t).sin();
-            let sig = (wood1 * 0.55 + wood2 * 0.25 + lp * 0.25) * env;
-            let sample = (sig * 0.14 * 32767.0).clamp(-32767.0, 32767.0) as i16;
-            wav.extend_from_slice(&sample.to_le_bytes());
-        }
-        wav
-    }
-
-    fn bank() -> &'static KeyWavBank {
-        WAV_BANK.get_or_init(|| KeyWavBank {
-            normal: synth_thock_wav(210.0, 105.0, 460.0, 42, 0.48),
-            deep: synth_thock_wav(150.0, 72.0, 320.0, 52, 0.54),
-            hover: synth_hover_wav(),
-        })
-    }
-
-    pub fn play_key_click(deep: bool) {
-        let b = bank();
-        let bytes = if deep { &b.deep } else { &b.normal };
-        unsafe {
-            let _ = PlaySoundW(
-                PCWSTR(bytes.as_ptr() as *const u16),
-                None,
-                SND_MEMORY | SND_ASYNC | SND_NODEFAULT,
-            );
-        }
-    }
-
-    pub fn play_key_hover() {
-        use std::sync::atomic::Ordering;
-        let now_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(0);
-        let prev = LAST_HOVER_MS.load(Ordering::Relaxed);
-        if now_ms.saturating_sub(prev) < 28 {
-            return;
-        }
-        LAST_HOVER_MS.store(now_ms, Ordering::Relaxed);
-        let bytes = &bank().hover;
-        unsafe {
-            let _ = PlaySoundW(
-                PCWSTR(bytes.as_ptr() as *const u16),
-                None,
-                SND_MEMORY | SND_ASYNC | SND_NODEFAULT | windows::Win32::Media::Audio::SND_NOSTOP,
-            );
-        }
-    }
 }
 
 #[cfg(windows)]
@@ -1563,8 +1495,54 @@ fn map_key_target(target: &str, shift: bool) -> Option<char> {
     })
 }
 
+/// `wristrig-keyboard.exe --sound-test [volume%]`: audition every key sound preset on the default
+/// output device without WristRig running, then exit (non-zero if no audio device could be used).
+#[cfg(windows)]
+fn run_sound_test(volume_pct: f32) -> i32 {
+    let gain = volume_pct.clamp(0.0, 100.0) / 100.0;
+    let engine = sfx::KeySfx::new();
+    engine.warm_up();
+    for name in sfx::PRESET_NAMES {
+        let Some(preset) = sfx::preset_by_name(name) else {
+            continue;
+        };
+        println!("{name}");
+        for target in ["key_a", "key_s", "key_d", "key_f", "space"] {
+            engine.slide(sfx::key_pitch(target), gain);
+            std::thread::sleep(Duration::from_millis(70));
+            let large = target == "space";
+            let pitch = sfx::key_pitch(target) * if large { LARGE_KEY_PITCH } else { 1.0 };
+            engine.press(preset, pitch, gain);
+            std::thread::sleep(Duration::from_millis(150));
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    match engine.drain() {
+        Ok(device) => {
+            println!("OK: played on {device}");
+            0
+        }
+        Err(reason) => {
+            eprintln!("FAILED: {reason}");
+            1
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() {
+    #[cfg(windows)]
+    {
+        let mut args = std::env::args().skip(1);
+        if args.next().as_deref() == Some("--sound-test") {
+            let volume = args
+                .next()
+                .and_then(|v| v.parse::<f32>().ok())
+                .unwrap_or(DEFAULT_SOUND_VOLUME);
+            std::process::exit(run_sound_test(volume));
+        }
+    }
+
     let ws_port = std::env::var("WRISTRIG_WS_PORT").unwrap_or_else(|_| "42100".to_string());
     let ws_url = format!("ws://127.0.0.1:{ws_port}");
     let mut state = KeyboardState::new();
@@ -1578,7 +1556,7 @@ async fn main() {
                     "type": "register",
                     "protocol_version": 1,
                     "widget": "keyboard",
-                    "version": "2.1.0"
+                    "version": env!("CARGO_PKG_VERSION")
                 });
                 if write.send(Message::Text(register.to_string().into())).await.is_err() {
                     sleep(Duration::from_secs(2)).await;
@@ -1598,10 +1576,7 @@ async fn main() {
                                 let ev = val.get("event").and_then(|v| v.as_str()).unwrap_or("click");
                                 if let Some(target) = val.get("target").and_then(|v| v.as_str()) {
                                     if ev == "hover" {
-                                        #[cfg(windows)]
-                                        if state.key_sound {
-                                            win32_sound::play_key_hover();
-                                        }
+                                        state.handle_hover(target);
                                         continue;
                                     } else if ev == "setting_changed" {
                                         state.handle_setting_changed(target, val.get("value"));
@@ -1612,9 +1587,12 @@ async fn main() {
                                             .and_then(Value::as_str)
                                             .unwrap_or("center");
                                         state.handle_flick(target, dir);
-                                    } else {
+                                    } else if ev == "click" {
                                         state.handle_target(target);
                                     }
+                                    // Any other event is a host lifecycle notification
+                                    // (`theme_changed` replayed on register, `slot_opened`,
+                                    // `slot_shown`, ...), not a key: never treat it as a press.
                                     if write
                                         .send(Message::Text(state.state_payload().to_string().into()))
                                         .await

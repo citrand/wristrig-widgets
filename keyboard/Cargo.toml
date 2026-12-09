@@ -1,6 +1,6 @@
 [package]
 name = "wristrig-keyboard"
-version = "2.1.0"
+version = "2.2.0"
 edition = "2024"
 license = "MIT"
 description = "Standard TKL + Japanese Flick Floating Virtual Keyboard Managed Widget for WristRig"
@@ -13,9 +13,10 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
 tokio-tungstenite = "0.26"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.61", features = [
+# Low-latency polyphonic key sound output (WASAPI shared mode).
+cpal = "0.18"
+windows = { version = "0.62", features = [
     "Win32_Foundation",
-    "Win32_Media_Audio",
     "Win32_System_Com",
     "Win32_System_DataExchange",
     "Win32_System_Memory",
