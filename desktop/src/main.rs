@@ -25,6 +25,10 @@ use tokio::time::sleep;
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
 const MAX_SLOTS: usize = 4;
+/// How long a hidden or closed slot keeps its capture session before it is released.
+const SESSION_LINGER: Duration = Duration::from_millis(2000);
+/// How long to wait before starting a capture again for a target that just failed.
+const CAPTURE_RETRY_DELAY: Duration = Duration::from_millis(1000);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CaptureTarget {
@@ -583,7 +587,7 @@ mod win32_wgc {
     use windows::Win32::Graphics::Direct3D11::{
         D3D11_BIND_SHADER_RESOURCE, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_RESOURCE_MISC_SHARED,
         D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11CreateDevice,
-        ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
+        ID3D11Device, ID3D11DeviceContext, ID3D11Multithread, ID3D11Texture2D,
     };
     use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
     use windows::Win32::Graphics::Dxgi::{IDXGIDevice, IDXGIResource};
@@ -978,6 +982,11 @@ mod win32_wgc {
                 .ok()?;
                 let d3d = device?;
                 let ctx = context?;
+                // Every capture session copies its frames on a WGC worker thread through this one
+                // immediate context, which is not thread-safe unless told to lock itself.
+                if let Ok(multithread) = ctx.cast::<ID3D11Multithread>() {
+                    let _ = multithread.SetMultithreadProtected(true);
+                }
                 let dxgi: IDXGIDevice = d3d.cast().ok()?;
                 let inspectable = CreateDirect3D11DeviceFromDXGIDevice(&dxgi).ok()?;
                 let winrt_dev: IDirect3DDevice = inspectable.cast().ok()?;
@@ -1539,6 +1548,11 @@ async fn main() {
         #[cfg(windows)]
         let mut pwa_sessions: HashMap<String, win32_wgc::WgcSlotSession> = HashMap::new();
         let mut last_fps_report = std::time::Instant::now();
+        // A hidden slot keeps its session for a moment, so hiding and showing a window in quick
+        // succession reuses it instead of tearing a capture down and starting a new one each time.
+        let mut idle_since: [Option<std::time::Instant>; MAX_SLOTS] = [None; MAX_SLOTS];
+        // A target that failed to start is not retried on every pass of this loop.
+        let mut retry_after: [Option<(CaptureTarget, std::time::Instant)>; MAX_SLOTS] = [None; MAX_SLOTS];
 
         loop {
             #[cfg(windows)]
@@ -1569,11 +1583,17 @@ async fn main() {
                 for i in 0..MAX_SLOTS {
                     match wanted_slots[i] {
                         Some(target) => {
+                            idle_since[i] = None;
                             let need_new = sessions[i]
                                 .as_ref()
                                 .map(|sess| sess.target != target)
                                 .unwrap_or(true);
                             if need_new {
+                                let backing_off = retry_after[i]
+                                    .is_some_and(|(failed, at)| failed == target && std::time::Instant::now() < at);
+                                if backing_off {
+                                    continue;
+                                }
                                 sessions[i] = win32_wgc::WgcSlotSession::start_target(
                                     Arc::clone(&gpu),
                                     target,
@@ -1585,14 +1605,21 @@ async fn main() {
                                     s.slots[i].gpu_handle = h;
                                     s.slots[i].gpu_w = w;
                                     s.slots[i].gpu_h = ht;
+                                    retry_after[i] = None;
                                 } else {
                                     s.slots[i].gpu_handle = 0;
                                     s.slots[i].status = "Capture err".to_string();
+                                    retry_after[i] = Some((target, std::time::Instant::now() + CAPTURE_RETRY_DELAY));
                                 }
                                 metadata_changed = true;
                             } else if let Some(sess) = sessions[i].as_ref() {
-                                if let Some((h, w, ht)) = sess.take_handle_changed() {
-                                    let mut s = cap_state.lock().unwrap();
+                                let changed = sess.take_handle_changed();
+                                let mut s = cap_state.lock().unwrap();
+                                // A slot shown again while its session was kept alive has had its handle
+                                // cleared by `close_slot`: publish the session's current one again.
+                                let republish = s.slots[i].gpu_handle == 0;
+                                if changed.is_some() || republish {
+                                    let (h, w, ht) = changed.unwrap_or_else(|| sess.current_info());
                                     s.slots[i].gpu_handle = h;
                                     s.slots[i].gpu_w = w;
                                     s.slots[i].gpu_h = ht;
@@ -1601,12 +1628,17 @@ async fn main() {
                             }
                         }
                         None => {
-                            if sessions[i].take().is_some() {
-                                let mut s = cap_state.lock().unwrap();
-                                s.slots[i].gpu_handle = 0;
-                                s.slots[i].gpu_w = 0;
-                                s.slots[i].gpu_h = 0;
-                                metadata_changed = true;
+                            if sessions[i].is_some() {
+                                let since = *idle_since[i].get_or_insert_with(std::time::Instant::now);
+                                if since.elapsed() >= SESSION_LINGER {
+                                    sessions[i] = None;
+                                    idle_since[i] = None;
+                                    let mut s = cap_state.lock().unwrap();
+                                    s.slots[i].gpu_handle = 0;
+                                    s.slots[i].gpu_w = 0;
+                                    s.slots[i].gpu_h = 0;
+                                    metadata_changed = true;
+                                }
                             }
                         }
                     }
@@ -1726,7 +1758,7 @@ async fn main() {
                     "type": "register",
                     "protocol_version": 1,
                     "widget": "desktop",
-                    "version": "3.0.0"
+                    "version": "3.0.1"
                 });
                 if write
                     .send(Message::Text(register.to_string().into()))
