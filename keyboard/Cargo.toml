@@ -1,6 +1,6 @@
 [package]
 name = "wristrig-keyboard"
-version = "2.2.0"
+version = "2.3.0"
 edition = "2024"
 license = "MIT"
 description = "Standard TKL + Japanese Flick Floating Virtual Keyboard Managed Widget for WristRig"

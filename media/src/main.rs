@@ -14,7 +14,7 @@ use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
 
 const WIDGET_ID: &str = "media";
-const WIDGET_VERSION: &str = "1.0.0";
+const WIDGET_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct MediaSnapshot {
@@ -24,6 +24,8 @@ struct MediaSnapshot {
     status: String,
     play_label: String,
     volume_label: String,
+    /// Master volume in percent, for the volume slider.
+    volume: u32,
 }
 
 impl Default for MediaSnapshot {
@@ -35,6 +37,7 @@ impl Default for MediaSnapshot {
             status: "STOPPED".to_string(),
             play_label: "Play".to_string(),
             volume_label: "VOL --%".to_string(),
+            volume: 0,
         }
     }
 }
@@ -135,8 +138,13 @@ async fn main() {
                                 let step = vol_step_pct.load(Ordering::Relaxed) as f32 / 100.0;
                                 let action = target.to_string();
                                 let snap = tokio::task::spawn_blocking(move || {
-                                    execute_media_action(&action, step);
-                                    std::thread::sleep(Duration::from_millis(80));
+                                    if let Some(percent) = parse_volume_target(&action) {
+                                        // Dragging the slider sends many of these; answer at once.
+                                        set_master_volume(percent / 100.0);
+                                    } else {
+                                        execute_media_action(&action, step);
+                                        std::thread::sleep(Duration::from_millis(80));
+                                    }
                                     read_media_snapshot()
                                 })
                                 .await
@@ -168,6 +176,7 @@ fn snapshot_to_msg(snap: &MediaSnapshot) -> String {
             "status": snap.status,
             "play_label": snap.play_label,
             "volume_label": snap.volume_label,
+            "volume": snap.volume,
         }
     })
     .to_string()
@@ -187,6 +196,7 @@ fn read_media_snapshot() -> MediaSnapshot {
 
     let mut snap = MediaSnapshot::default();
     snap.volume_label = read_master_volume_label();
+    snap.volume = read_master_volume_percent();
 
     let Ok(op) = GlobalSystemMediaTransportControlsSessionManager::RequestAsync() else {
         return snap;
@@ -377,6 +387,30 @@ fn read_master_volume_label() -> String {
     .unwrap_or_else(|| "VOL --%".to_string())
 }
 
+/// The slider's command arrives as the target `volume=<percent>`.
+fn parse_volume_target(target: &str) -> Option<f32> {
+    let percent = target.strip_prefix("volume=")?.trim().parse::<f32>().ok()?;
+    percent.is_finite().then(|| percent.clamp(0.0, 100.0))
+}
+
+#[cfg(target_os = "windows")]
+fn read_master_volume_percent() -> u32 {
+    with_endpoint_volume(|vol| unsafe {
+        (vol.GetMasterVolumeLevelScalar().unwrap_or(0.0) * 100.0).round().clamp(0.0, 100.0) as u32
+    })
+    .unwrap_or(0)
+}
+
+#[cfg(target_os = "windows")]
+fn set_master_volume(scalar: f32) {
+    let _ = with_endpoint_volume(|vol| unsafe {
+        let _ = vol.SetMasterVolumeLevelScalar(scalar.clamp(0.0, 1.0), std::ptr::null());
+        if scalar > 0.0 {
+            let _ = vol.SetMute(false, std::ptr::null());
+        }
+    });
+}
+
 #[cfg(target_os = "windows")]
 fn adjust_master_volume(delta: f32) {
     let _ = with_endpoint_volume(|vol| unsafe {
@@ -406,3 +440,17 @@ fn read_media_snapshot() -> MediaSnapshot {
 
 #[cfg(not(target_os = "windows"))]
 fn execute_media_action(_action: &str, _vol_step: f32) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slider_targets_carry_a_percentage() {
+        assert_eq!(parse_volume_target("volume=42.5"), Some(42.5));
+        assert_eq!(parse_volume_target("volume=250"), Some(100.0));
+        assert_eq!(parse_volume_target("volume=-3"), Some(0.0));
+        assert_eq!(parse_volume_target("volume=NaN"), None);
+        assert_eq!(parse_volume_target("vol_up"), None);
+    }
+}

@@ -179,7 +179,26 @@ struct KeyboardState {
     sfx: sfx::KeySfx,
     osc_target: String,
     osc_sock: Option<UdpSocket>,
+    /// A text field of another WristRig app being typed into, if any.
+    field: Option<FieldTarget>,
 }
+
+/// A field of another app that asked for text. While one is active the keyboard composes
+/// text in its buffer as in VRChat mode (so Japanese conversion works) and sends the buffer
+/// to that app through WristRig instead of to VRChat or Windows.
+struct FieldTarget {
+    widget: String,
+    target: String,
+    /// The mode to go back to when the field is finished.
+    restore: InputMode,
+    /// What the field was last told, to send only real changes.
+    sent: Option<String>,
+    /// The user pressed Enter: say so once, then let go of the field.
+    done: bool,
+}
+
+/// Longest text a field accepts (a long URL fits).
+const FIELD_MAX_CHARS: usize = 2048;
 
 impl Drop for KeyboardState {
     fn drop(&mut self) {
@@ -212,6 +231,7 @@ impl KeyboardState {
             last_hover_sound: None,
             #[cfg(windows)]
             sfx: sfx::KeySfx::new(),
+            field: None,
             osc_target,
             osc_sock,
         }
@@ -833,16 +853,71 @@ impl KeyboardState {
     }
 
     fn emit_osc_buffer(&mut self, text: &str) {
-        if self.buffer.chars().count() + text.chars().count() <= 144 {
+        let max = if self.field.is_some() { FIELD_MAX_CHARS } else { 144 };
+        if self.buffer.chars().count() + text.chars().count() <= max {
             self.buffer.push_str(text);
             self.send_osc_typing(true);
-            self.status = format!("{}/144", self.buffer.chars().count());
+            self.status = format!("{}/{max}", self.buffer.chars().count());
         } else {
-            self.status = "Max 144 chars".to_string();
+            self.status = format!("Max {max} chars");
         }
     }
 
+    /// Start typing into a field of another app, beginning with the text it holds.
+    fn begin_field(&mut self, widget: &str, target: &str, text: &str) {
+        self.flush_romaji();
+        let restore = self.field.take().map_or(self.mode, |f| f.restore);
+        self.mode = InputMode::VrChatOsc;
+        self.buffer = text.chars().take(FIELD_MAX_CHARS).collect();
+        self.romaji.clear();
+        self.status = "Typing into the field".to_string();
+        self.field = Some(FieldTarget {
+            widget: widget.to_string(),
+            target: target.to_string(),
+            restore,
+            sent: Some(self.buffer.clone()),
+            done: false,
+        });
+    }
+
+    /// Leave the field without sending anything more (the keyboard window was closed).
+    fn cancel_field(&mut self) {
+        if let Some(field) = self.field.take() {
+            self.mode = field.restore;
+            self.buffer.clear();
+            self.romaji.clear();
+            self.status = "Ready".to_string();
+        }
+    }
+
+    /// The message for WristRig to pass to the field's app, if the text changed or Enter
+    /// was pressed. Finishing the field returns the keyboard to its previous mode.
+    fn take_field_message(&mut self) -> Option<Value> {
+        let field = self.field.as_mut()?;
+        let text = if field.done { field.sent.clone().unwrap_or_default() } else { self.buffer.clone() };
+        if !field.done && field.sent.as_deref() == Some(text.as_str()) {
+            return None;
+        }
+        field.sent = Some(text.clone());
+        let message = json!({
+            "type": "text_input",
+            "to": field.widget,
+            "target": field.target,
+            "text": text,
+            "done": field.done,
+        });
+        if field.done {
+            let restore = field.restore;
+            self.field = None;
+            self.mode = restore;
+        }
+        Some(message)
+    }
+
     fn send_osc_typing(&self, typing: bool) {
+        if self.field.is_some() {
+            return;
+        }
         let Some(sock) = &self.osc_sock else {
             return;
         };
@@ -856,6 +931,14 @@ impl KeyboardState {
     }
 
     fn send_osc_chatbox(&mut self) {
+        if let Some(field) = self.field.as_mut() {
+            // Enter in a field: hand over the text and finish.
+            field.sent = Some(self.buffer.clone());
+            field.done = true;
+            self.buffer.clear();
+            self.status = "Entered".to_string();
+            return;
+        }
         let text = self.buffer.trim().to_string();
         if text.is_empty() {
             self.status = "Nothing to send".to_string();
@@ -891,6 +974,7 @@ impl KeyboardState {
 
     fn state_payload(&self) -> Value {
         let mode_label = match self.mode {
+            _ if self.field.is_some() => "FIELD",
             InputMode::PcKeys => "PC KEYS",
             InputMode::VrChatOsc => "VRCHAT OSC",
         };
@@ -902,6 +986,7 @@ impl KeyboardState {
             },
         };
         let enter_label = match self.mode {
+            _ if self.field.is_some() => "ENTER",
             InputMode::PcKeys => "ENTER",
             InputMode::VrChatOsc => "SEND",
         };
@@ -915,6 +1000,7 @@ impl KeyboardState {
             .unwrap_or("US TKL");
         let preview = if self.buffer.is_empty() && self.romaji.is_empty() {
             match (self.mode, self.lang) {
+                _ if self.field.is_some() => "Type, then ENTER".to_string(),
                 (InputMode::PcKeys, _) => "物理キー送信 (OSのIME対応)".to_string(),
                 (InputMode::VrChatOsc, LanguageMode::En) => "Type & SEND to VRChat...".to_string(),
                 (InputMode::VrChatOsc, LanguageMode::JaRomaji) => {
@@ -1589,6 +1675,20 @@ async fn main() {
                                         state.handle_flick(target, dir);
                                     } else if ev == "click" {
                                         state.handle_target(target);
+                                    } else if ev == "text_target" {
+                                        // Another app's text field was pressed.
+                                        let v = val.get("value");
+                                        let part = |k: &str| v.and_then(|v| v.get(k)).and_then(Value::as_str).unwrap_or("");
+                                        if !part("widget").is_empty() && !part("target").is_empty() {
+                                            state.begin_field(part("widget"), part("target"), part("text"));
+                                        }
+                                    } else if ev == "slot_hidden" || ev == "slot_closed" {
+                                        state.cancel_field();
+                                    }
+                                    if let Some(message) = state.take_field_message() {
+                                        if write.send(Message::Text(message.to_string().into())).await.is_err() {
+                                            break;
+                                        }
                                     }
                                     // Any other event is a host lifecycle notification
                                     // (`theme_changed` replayed on register, `slot_opened`,
@@ -1609,5 +1709,60 @@ async fn main() {
             Err(_) => {}
         }
         sleep(Duration::from_secs(2)).await;
+    }
+}
+
+#[cfg(test)]
+mod field_tests {
+    use super::*;
+
+    #[test]
+    fn typing_into_a_field_sends_each_change_and_enter_finishes() {
+        let mut kb = KeyboardState::new();
+        assert_eq!(kb.mode, InputMode::PcKeys);
+        kb.begin_field("desktop", "pwa_url", "https://");
+        assert!(kb.take_field_message().is_none(), "the field already holds its own text");
+
+        kb.emit_osc_buffer("a");
+        let m = kb.take_field_message().expect("a change is sent");
+        assert_eq!((m["type"].as_str(), m["to"].as_str(), m["target"].as_str()), (Some("text_input"), Some("desktop"), Some("pwa_url")));
+        assert_eq!((m["text"].as_str(), m["done"].as_bool()), (Some("https://a"), Some(false)));
+        assert!(kb.take_field_message().is_none(), "nothing new, nothing sent");
+
+        kb.handle_target("bs");
+        assert_eq!(kb.take_field_message().unwrap()["text"], "https://");
+
+        kb.emit_osc_buffer("x.com");
+        kb.send_osc_chatbox();
+        let m = kb.take_field_message().expect("enter is sent");
+        assert_eq!((m["text"].as_str(), m["done"].as_bool()), (Some("https://x.com"), Some(true)));
+        assert!(kb.field.is_none());
+        assert_eq!(kb.mode, InputMode::PcKeys, "back to the mode the user had");
+        assert!(kb.take_field_message().is_none());
+    }
+
+    #[test]
+    fn a_field_takes_long_text_and_closing_the_keyboard_lets_go_of_it() {
+        let mut kb = KeyboardState::new();
+        kb.begin_field("desktop", "pwa_url", "");
+        kb.emit_osc_buffer(&"a".repeat(300));
+        assert_eq!(kb.buffer.len(), 300, "not limited to VRChat's 144 characters");
+        kb.cancel_field();
+        assert!(kb.field.is_none() && kb.buffer.is_empty());
+        assert_eq!(kb.mode, InputMode::PcKeys);
+        assert!(kb.take_field_message().is_none());
+
+        kb.emit_osc_buffer(&"a".repeat(145));
+        assert!(kb.buffer.is_empty(), "VRChat's limit applies again");
+    }
+
+    #[test]
+    fn a_second_field_remembers_the_original_mode() {
+        let mut kb = KeyboardState::new();
+        kb.begin_field("desktop", "pwa_url", "");
+        kb.begin_field("alarm", "label", "wake");
+        assert_eq!(kb.buffer, "wake");
+        kb.cancel_field();
+        assert_eq!(kb.mode, InputMode::PcKeys);
     }
 }

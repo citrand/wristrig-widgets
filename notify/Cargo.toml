@@ -1,0 +1,21 @@
+[package]
+name = "wristrig-notify"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+description = "Forwards Windows desktop notifications to WristRig's notification pop-ups"
+
+[dependencies]
+futures-util = "0.3"
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tokio-tungstenite = "0.26"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = [
+    "ApplicationModel",
+    "Foundation",
+    "Foundation_Collections",
+    "UI_Notifications",
+    "UI_Notifications_Management",
+] }

@@ -1,6 +1,6 @@
 [package]
 name = "wristrig-desktop"
-version = "3.0.1"
+version = "3.1.0"
 edition = "2024"
 license = "MIT"
 description = "Unified Zero-Copy GPU PC Window Capture & PWA App Host for WristRig (WGC + D3D11 Shared Texture)"

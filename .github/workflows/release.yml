@@ -34,7 +34,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          foreach ($app in @("keyboard", "desktop", "media", "obs")) {
+          foreach ($app in @("keyboard", "desktop", "media", "obs", "notify", "alarm")) {
             $stage = Join-Path "dist" $app
             New-Item -ItemType Directory -Force -Path $stage | Out-Null
             Copy-Item -Force "$app\app.json" $stage

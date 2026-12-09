@@ -1,0 +1,204 @@
+{
+  "id": "alarm",
+  "name": "Alarm",
+  "version": "1.0.0",
+  "author": "WristRig Contributors",
+  "license": "MIT",
+  "description": "Alarms (once, daily or on weekdays) and a countdown timer. Rings with a WristRig notification and a Windows alarm sound.",
+  "tags": ["alarm", "timer", "clock"],
+  "min_wristrig_version": "0.1.0",
+  "icon": "clock",
+  "i18n": {
+    "ja": {
+      "name": "アラーム",
+      "description": "アラーム（1回・毎日・平日）とカウントダウンタイマー。時間になると WristRig の通知と Windows のアラーム音で知らせます。"
+    }
+  },
+  "command": "wristrig-alarm.exe",
+  "args": [],
+  "keys": {
+    "status": "string",
+    "next": "string",
+    "draft": "string",
+    "draft_hour": "string",
+    "draft_minute": "string",
+    "repeat": "string",
+    "count": "number",
+    "full": "bool",
+    "ringing": "bool",
+    "timer": "string",
+    "timer_on": "bool",
+    "slot1_used": "bool", "slot1_on": "bool", "slot1_time": "string", "slot1_info": "string",
+    "slot2_used": "bool", "slot2_on": "bool", "slot2_time": "string", "slot2_info": "string",
+    "slot3_used": "bool", "slot3_on": "bool", "slot3_time": "string", "slot3_info": "string",
+    "slot4_used": "bool", "slot4_on": "bool", "slot4_time": "string", "slot4_info": "string"
+  },
+  "settings": [
+    {
+      "key": "sound",
+      "label": "Sound",
+      "kind": "select",
+      "options": ["Alarm01", "Alarm02", "Alarm03", "Alarm05", "Alarm10", "Ring01", "None"],
+      "default": "Alarm01"
+    },
+    {
+      "key": "snooze",
+      "label": "Snooze",
+      "kind": "select",
+      "options": ["3m", "5m", "10m", "15m"],
+      "default": "5m"
+    }
+  ],
+  "embed": {
+    "type": "row",
+    "h": 62,
+    "padding": 10,
+    "gap": 8,
+    "align": "center",
+    "card": "surface",
+    "radius": 18,
+    "children": [
+      { "type": "icon", "name": "clock", "size": 22, "color": "accent" },
+      {
+        "type": "col",
+        "flex": 1,
+        "gap": 2,
+        "children": [
+          { "type": "text", "text": "{alarm.status}", "size": 13.5, "color": "text" },
+          { "type": "text", "text": "Timer {alarm.timer}", "size": 11, "font": "mono", "color": "muted" }
+        ]
+      },
+      { "type": "button", "w": 84, "h": 36, "shape": "pill", "visible_if": "alarm.ringing", "label": "Snooze", "on_click": "widget:alarm:snooze" },
+      { "type": "button", "w": 72, "h": 36, "shape": "pill", "visible_if": "alarm.ringing", "label": "Stop", "on_click": "widget:alarm:stop" }
+    ]
+  },
+  "actions": {
+    "open": {
+      "label": "Alarm",
+      "presentation": "floating",
+      "floating": {
+        "title": "Alarm",
+        "width_meters": 0.46,
+        "distance_meters": 0.72,
+        "curvature": 0.05,
+        "canvas_width": 600,
+        "canvas_height": 520,
+        "content": {
+          "type": "col",
+          "gap": 10,
+          "children": [
+            {
+              "type": "row",
+              "gap": 8,
+              "padding": 12,
+              "align": "center",
+              "card": "surface",
+              "radius": 16,
+              "children": [
+                { "type": "text", "flex": 1, "text": "{alarm.status}", "size": 16, "color": "text" },
+                { "type": "button", "w": 96, "h": 40, "shape": "pill", "visible_if": "alarm.ringing", "label": "Snooze", "on_click": "widget:alarm:snooze" },
+                { "type": "button", "w": 84, "h": 40, "shape": "pill", "visible_if": "alarm.ringing", "label": "Stop", "on_click": "widget:alarm:stop" }
+              ]
+            },
+            {
+              "type": "row",
+              "gap": 8,
+              "align": "center",
+              "children": [
+                {
+                  "type": "col",
+                  "gap": 6,
+                  "align": "center",
+                  "children": [
+                    { "type": "button", "w": 84, "h": 34, "shape": "pill", "label": "+", "on_click": "widget:alarm:h_up" },
+                    { "type": "text", "text": "{alarm.draft_hour}", "size": 40, "font": "mono", "color": "text" },
+                    { "type": "button", "w": 84, "h": 34, "shape": "pill", "label": "-", "on_click": "widget:alarm:h_down" }
+                  ]
+                },
+                { "type": "text", "text": ":", "size": 40, "font": "mono", "color": "muted" },
+                {
+                  "type": "col",
+                  "gap": 6,
+                  "align": "center",
+                  "children": [
+                    { "type": "button", "w": 84, "h": 34, "shape": "pill", "label": "+5", "on_click": "widget:alarm:m_up" },
+                    { "type": "text", "text": "{alarm.draft_minute}", "size": 40, "font": "mono", "color": "text" },
+                    { "type": "button", "w": 84, "h": 34, "shape": "pill", "label": "-5", "on_click": "widget:alarm:m_down" }
+                  ]
+                },
+                {
+                  "type": "col",
+                  "gap": 6,
+                  "children": [
+                    { "type": "button", "w": 56, "h": 34, "shape": "pill", "label": "+1", "on_click": "widget:alarm:m1_up" },
+                    { "type": "spacer", "h": 40 },
+                    { "type": "button", "w": 56, "h": 34, "shape": "pill", "label": "-1", "on_click": "widget:alarm:m1_down" }
+                  ]
+                },
+                { "type": "spacer", "flex": 1 },
+                {
+                  "type": "col",
+                  "gap": 8,
+                  "children": [
+                    { "type": "button", "w": 150, "h": 44, "shape": "pill", "label": "{alarm.repeat}", "sublabel": "Repeat", "on_click": "widget:alarm:repeat" },
+                    { "type": "button", "w": 150, "h": 52, "shape": "pill", "label": "Add alarm", "on_click": "widget:alarm:add" }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "col",
+              "gap": 6,
+              "children": [
+                {
+                  "type": "row", "gap": 8, "h": 42, "align": "center", "visible_if": "alarm.slot1_used",
+                  "children": [
+                    { "type": "button", "flex": 1, "h": 42, "shape": "pill", "status_key": "alarm.slot1_on", "label": "{alarm.slot1_time}   {alarm.slot1_info}", "on_click": "widget:alarm:toggle_1" },
+                    { "type": "button", "w": 84, "h": 42, "shape": "pill", "label": "Delete", "on_click": "widget:alarm:del_1" }
+                  ]
+                },
+                {
+                  "type": "row", "gap": 8, "h": 42, "align": "center", "visible_if": "alarm.slot2_used",
+                  "children": [
+                    { "type": "button", "flex": 1, "h": 42, "shape": "pill", "status_key": "alarm.slot2_on", "label": "{alarm.slot2_time}   {alarm.slot2_info}", "on_click": "widget:alarm:toggle_2" },
+                    { "type": "button", "w": 84, "h": 42, "shape": "pill", "label": "Delete", "on_click": "widget:alarm:del_2" }
+                  ]
+                },
+                {
+                  "type": "row", "gap": 8, "h": 42, "align": "center", "visible_if": "alarm.slot3_used",
+                  "children": [
+                    { "type": "button", "flex": 1, "h": 42, "shape": "pill", "status_key": "alarm.slot3_on", "label": "{alarm.slot3_time}   {alarm.slot3_info}", "on_click": "widget:alarm:toggle_3" },
+                    { "type": "button", "w": 84, "h": 42, "shape": "pill", "label": "Delete", "on_click": "widget:alarm:del_3" }
+                  ]
+                },
+                {
+                  "type": "row", "gap": 8, "h": 42, "align": "center", "visible_if": "alarm.slot4_used",
+                  "children": [
+                    { "type": "button", "flex": 1, "h": 42, "shape": "pill", "status_key": "alarm.slot4_on", "label": "{alarm.slot4_time}   {alarm.slot4_info}", "on_click": "widget:alarm:toggle_4" },
+                    { "type": "button", "w": 84, "h": 42, "shape": "pill", "label": "Delete", "on_click": "widget:alarm:del_4" }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "row",
+              "gap": 8,
+              "padding": 10,
+              "align": "center",
+              "card": "surface",
+              "radius": 16,
+              "children": [
+                { "type": "text", "text": "Timer", "size": 13, "color": "muted" },
+                { "type": "text", "flex": 1, "text": "{alarm.timer}", "size": 22, "font": "mono", "color": "text" },
+                { "type": "button", "w": 62, "h": 38, "shape": "pill", "label": "+1m", "on_click": "widget:alarm:timer_add_1" },
+                { "type": "button", "w": 62, "h": 38, "shape": "pill", "label": "+5m", "on_click": "widget:alarm:timer_add_5" },
+                { "type": "button", "w": 68, "h": 38, "shape": "pill", "label": "+10m", "on_click": "widget:alarm:timer_add_10" },
+                { "type": "button", "w": 78, "h": 38, "shape": "pill", "visible_if": "alarm.timer_on", "label": "Cancel", "on_click": "widget:alarm:timer_cancel" }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+}

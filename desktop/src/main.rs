@@ -1,12 +1,12 @@
 #![recursion_limit = "256"]
 
-//! WristRig Unified Zero-Copy GPU PC Window Capture & PWA App Host (`wristrig-desktop` v3.0).
+//! WristRig Unified Zero-Copy GPU PC Window Capture & PWA App Host (`wristrig-desktop`).
 //!
 //! - Captures up to 4 PC windows simultaneously via Windows.Graphics.Capture (WGC) +
 //!   D3D11 `D3D11_RESOURCE_MISC_SHARED` zero-copy GPU textures at 60-90 FPS.
-//! - Dynamically discovers OS-installed browsers from the Windows Registry (Edge default)
+//! - Discovers installed browsers and the Windows default browser from the registry
 //!   and lets users generate zero-process declarative PWA Apps (`apps/pwa-<slug>/app.json`)
-//!   directly from VR (via clipboard paste or presets), triggering live app rescan.
+//!   directly from VR using URL keys, clipboard paste, or presets, triggering live app rescan.
 //! - Hosts every generated PWA App's floating VR window (launch -> capture -> VR click/scroll
 //!   -> Back/Forward/Reload hotkeys -> auto-close on VR panel close).
 
@@ -25,6 +25,8 @@ use tokio::time::sleep;
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
 const MAX_SLOTS: usize = 4;
+const OS_DEFAULT: &str = "OS Default";
+const MAX_URL_CHARS: usize = 2048;
 /// How long a hidden or closed slot keeps its capture session before it is released.
 const SESSION_LINGER: Duration = Duration::from_millis(2000);
 /// How long to wait before starting a capture again for a target that just failed.
@@ -48,11 +50,122 @@ struct WindowEntry {
     title: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct InstalledBrowser {
     name: String,
     exe_path: Option<String>,
     supports_app_flag: bool,
+}
+
+impl InstalledBrowser {
+    fn from_exe(exe: String) -> Self {
+        let filename = exe.rsplit(['/', '\\']).next().unwrap_or(&exe);
+        let (name, supports_app_flag) = match filename.to_ascii_lowercase().as_str() {
+            "msedge.exe" => ("Microsoft Edge", true),
+            "chrome.exe" => ("Google Chrome", true),
+            "brave.exe" => ("Brave", true),
+            "vivaldi.exe" => ("Vivaldi", true),
+            "chromium.exe" => ("Chromium", true),
+            "opera.exe" => ("Opera", true),
+            "firefox.exe" => ("Firefox", false),
+            _ => (filename, false),
+        };
+        Self { name: name.to_string(), exe_path: Some(exe), supports_app_flag }
+    }
+}
+
+struct BrowserChoices {
+    os_default: InstalledBrowser,
+    installed: Vec<InstalledBrowser>,
+}
+
+impl BrowserChoices {
+    /// The flag records when an explicit preference had to fall back to Windows.
+    fn resolve(&self, option: &str) -> (&InstalledBrowser, bool) {
+        if option == OS_DEFAULT || option == self.os_default.name {
+            return (&self.os_default, false);
+        }
+        match self.installed.iter().find(|browser| browser.name == option) {
+            Some(browser) => (browser, false),
+            None => (&self.os_default, true),
+        }
+    }
+}
+
+#[derive(Default)]
+struct UrlDraft {
+    text: String,
+    shift: bool,
+}
+
+impl UrlDraft {
+    fn replace(&mut self, text: String) -> &'static str {
+        if text.chars().count() > MAX_URL_CHARS {
+            return "URL exceeds 2048 characters";
+        }
+        self.text = text;
+        self.shift = false;
+        "Ready"
+    }
+
+    fn edit_key(&mut self, key: &str) -> Option<&'static str> {
+        let insert = match key {
+            "clear" => return Some(self.replace(String::new())),
+            "backspace" => {
+                self.text.pop();
+                return Some("Editing");
+            }
+            "shift" => {
+                self.shift = !self.shift;
+                return Some("Editing");
+            }
+            "https" => "https://",
+            "www" => "www.",
+            "com" => ".com",
+            "jp" => ".jp",
+            "net" => ".net",
+            "org" => ".org",
+            "io" => ".io",
+            "colon" => ":",
+            "dot" => ".",
+            "slash" => "/",
+            "dash" => "-",
+            "underscore" => "_",
+            "question" => "?",
+            "equals" => "=",
+            "amp" => "&",
+            "percent" => "%",
+            "hash" => "#",
+            "at" => "@",
+            "tilde" => "~",
+            "plus" => "+",
+            key if key.len() == 1 && (key.as_bytes()[0].is_ascii_alphanumeric()
+                || "./-_?=&%#@~+".contains(key)) => key,
+            _ => return None,
+        };
+        if self.text.chars().count() + insert.len() > MAX_URL_CHARS {
+            return Some("URL exceeds 2048 characters");
+        }
+        if self.shift && key.len() == 1 && key.as_bytes()[0].is_ascii_alphabetic() {
+            self.text.push((key.as_bytes()[0] as char).to_ascii_uppercase());
+            self.shift = false;
+        } else {
+            self.text.push_str(insert);
+        }
+        Some("Editing")
+    }
+
+    // The core renders text on one line. Keep the insertion point visible on long URLs.
+    fn preview(&self) -> String {
+        let mut columns = 0;
+        for (i, c) in self.text.char_indices().rev() {
+            columns += if c.is_ascii() { 1 } else { 2 };
+            if columns > 82 {
+                return format!("…{}", &self.text[i + c.len_utf8()..]);
+            }
+        }
+        self.text.clone()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -100,10 +213,10 @@ struct DesktopState {
     /// Two-phase VR left click vs drag: `(target, start_u, start_v, pressed_at, dragging)`.
     pending_left: Option<(String, f32, f32, std::time::Instant, bool)>,
     // Integrated Browser / PWA Creator & Host state
-    browsers: Vec<InstalledBrowser>,
-    browser_idx: usize,
+    browsers: BrowserChoices,
+    browser_option: String,
     pwa_mode: bool,
-    pwa_draft_url: String,
+    pwa_draft: UrlDraft,
     pwa_creator_status: String,
     pwas: HashMap<String, PwaRuntimeState>,
 }
@@ -117,10 +230,10 @@ impl DesktopState {
             allow_click: true,
             pending_left: None,
             browsers: discover_installed_browsers(),
-            browser_idx: 0,
+            browser_option: OS_DEFAULT.to_string(),
             pwa_mode: true,
-            pwa_draft_url: "https://x.com".to_string(),
-            pwa_creator_status: "Ready".to_string(),
+            pwa_draft: UrlDraft::default(),
+            pwa_creator_status: "Enter or paste a URL".to_string(),
             pwas: HashMap::new(),
         };
         s.refresh_windows();
@@ -128,14 +241,7 @@ impl DesktopState {
     }
 
     fn current_browser(&self) -> InstalledBrowser {
-        self.browsers
-            .get(self.browser_idx)
-            .cloned()
-            .unwrap_or(InstalledBrowser {
-                name: "OS Default".to_string(),
-                exe_path: None,
-                supports_app_flag: false,
-            })
+        self.browsers.resolve(&self.browser_option).0.clone()
     }
 
     fn refresh_windows(&mut self) {
@@ -272,14 +378,33 @@ impl DesktopState {
         data.insert("sources".into(), Value::Array(sources_arr));
 
         // PWA Creator UI state
-        data.insert("pwa_url".into(), Value::String(self.pwa_draft_url.clone()));
+        data.insert("pwa_url".into(), Value::String(self.pwa_draft.text.clone()));
+        data.insert(
+            "pwa_url_preview".into(),
+            Value::String(if self.pwa_draft.text.is_empty() {
+                "Press here to type a web address".to_string()
+            } else {
+                self.pwa_draft.preview()
+            }),
+        );
+        data.insert("pwa_shift_label".into(), json!(if self.pwa_draft.shift { "Shift on" } else { "Shift" }));
+        let (browser, fallback) = self.browsers.resolve(&self.browser_option);
+        let using_default = fallback || self.browser_option == OS_DEFAULT;
         data.insert(
             "pwa_engine".into(),
-            Value::String(self.current_browser().name),
+            Value::String(if using_default && browser.exe_path.is_some() {
+                format!("{OS_DEFAULT} ({})", browser.name)
+            } else {
+                browser.name.clone()
+            }),
         );
         data.insert(
             "pwa_status".into(),
-            Value::String(self.pwa_creator_status.clone()),
+            Value::String(if fallback {
+                format!("{}  •  {} unavailable, using {OS_DEFAULT}", self.pwa_creator_status, self.browser_option)
+            } else {
+                self.pwa_creator_status.clone()
+            }),
         );
 
         // Hosted PWA window slots (`pwa_<slug>_*`)
@@ -496,25 +621,49 @@ fn download_pwa_favicon(host: &str, dest: &std::path::Path) -> bool {
     false
 }
 
-fn discover_installed_browsers() -> Vec<InstalledBrowser> {
+fn discover_installed_browsers() -> BrowserChoices {
     #[cfg(windows)]
-    let mut found = win32_wgc::enumerate_os_browsers();
+    let (found, default_exe) = (win32_wgc::enumerate_os_browsers(), win32_wgc::default_browser_exe());
     #[cfg(not(windows))]
-    let mut found: Vec<InstalledBrowser> = Vec::new();
+    let (found, default_exe): (Vec<InstalledBrowser>, Option<String>) = (Vec::new(), None);
 
-    // Sort Microsoft Edge first (default), then alphabetically.
-    found.sort_by(|a, b| {
-        let a_edge = a.name.to_ascii_lowercase().contains("edge");
-        let b_edge = b.name.to_ascii_lowercase().contains("edge");
-        b_edge.cmp(&a_edge).then_with(|| a.name.cmp(&b.name))
-    });
+    // Name browsers by their executable so they match the fixed option list in app.json.
+    let installed = found
+        .into_iter()
+        .filter_map(|b| {
+            let mut named = InstalledBrowser::from_exe(b.exe_path?);
+            named.supports_app_flag |= b.supports_app_flag && !is_gecko_exe(named.exe_path.as_deref());
+            Some(named)
+        })
+        .collect();
+    let os_default = match default_exe {
+        Some(exe) => InstalledBrowser::from_exe(exe),
+        // Unknown default: hand the URL to Windows and let it pick.
+        None => InstalledBrowser { name: OS_DEFAULT.to_string(), exe_path: None, supports_app_flag: false },
+    };
+    BrowserChoices { os_default, installed }
+}
 
-    found.push(InstalledBrowser {
-        name: "OS Default".to_string(),
-        exe_path: None,
-        supports_app_flag: false,
-    });
-    found
+fn is_gecko_exe(exe: Option<&str>) -> bool {
+    let lower = exe.unwrap_or("").to_ascii_lowercase();
+    ["firefox", "floorp", "waterfox", "librewolf", "zen"].iter().any(|n| lower.contains(n))
+}
+
+/// The executable named by a registry `shell\open\command` value, e.g.
+/// `"C:\Program Files\App\app.exe" --single-argument %1` or `C:\App\app.exe -url "%1"`.
+fn exe_path_from_command(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let path = if let Some(rest) = trimmed.strip_prefix('"') {
+        rest.split('"').next().unwrap_or("").trim()
+    } else {
+        // An unquoted path may contain spaces: it ends with its `.exe`.
+        let lower = trimmed.to_ascii_lowercase();
+        match lower.find(".exe") {
+            Some(end) => trimmed[..end + 4].trim(),
+            None => trimmed.split_whitespace().next().unwrap_or(""),
+        }
+    };
+    (!path.is_empty()).then(|| path.to_string())
 }
 
 #[cfg(windows)]
@@ -597,7 +746,7 @@ mod win32_wgc {
     use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
     use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
     use windows::Win32::System::Registry::{
-        HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_VALUE_TYPE, RegCloseKey,
+        HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_VALUE_TYPE, RegCloseKey,
         RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW,
     };
     use windows::Win32::System::Threading::{
@@ -728,7 +877,13 @@ mod win32_wgc {
     }
 
     fn read_reg_default_str(root: HKEY, subkey: &str) -> Option<String> {
+        read_reg_str(root, subkey, None)
+    }
+
+    fn read_reg_str(root: HKEY, subkey: &str, value: Option<&str>) -> Option<String> {
         let wide: Vec<u16> = OsStr::new(subkey).encode_wide().chain(Some(0)).collect();
+        let value_wide: Option<Vec<u16>> =
+            value.map(|v| OsStr::new(v).encode_wide().chain(Some(0)).collect());
         unsafe {
             let mut hkey = HKEY::default();
             if RegOpenKeyExW(root, PCWSTR(wide.as_ptr()), Some(0), KEY_READ, &mut hkey).is_err() {
@@ -739,7 +894,7 @@ mod win32_wgc {
             let mut vtype = REG_VALUE_TYPE(0);
             let ok = RegQueryValueExW(
                 hkey,
-                PCWSTR::null(),
+                value_wide.as_ref().map_or(PCWSTR::null(), |v| PCWSTR(v.as_ptr())),
                 None,
                 Some(&mut vtype),
                 Some(buf_bytes.as_mut_ptr()),
@@ -760,16 +915,16 @@ mod win32_wgc {
     }
 
     fn extract_exe_from_command(raw: &str) -> Option<String> {
-        let trimmed = raw.trim();
-        let path = if let Some(rest) = trimmed.strip_prefix('"') {
-            rest.split('"').next().unwrap_or("").trim()
-        } else {
-            trimmed.split_whitespace().next().unwrap_or("").trim()
-        };
-        if path.is_empty() || !std::path::Path::new(path).is_file() {
-            return None;
-        }
-        Some(path.to_string())
+        super::exe_path_from_command(raw).filter(|path| std::path::Path::new(path).is_file())
+    }
+
+    /// The browser Windows opens `https` links with: the user's choice names a ProgId, whose
+    /// open command names the executable.
+    pub fn default_browser_exe() -> Option<String> {
+        let choice = r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice";
+        let prog_id = read_reg_str(HKEY_CURRENT_USER, choice, Some("ProgId"))?;
+        let command = read_reg_default_str(HKEY_CLASSES_ROOT, &format!(r"{prog_id}\shell\open\command"))?;
+        extract_exe_from_command(&command)
     }
 
     pub fn enumerate_os_browsers() -> Vec<InstalledBrowser> {
@@ -1924,7 +2079,22 @@ async fn main() {
                                                     if let Some(s) = value.and_then(|v| v.as_str()) {
                                                         st.pwa_mode = !s.to_ascii_lowercase().contains("full");
                                                     }
+                                                } else if target == "pwa_browser" {
+                                                    if let Some(s) = value.and_then(|v| v.as_str()) {
+                                                        st.browser_option = s.to_string();
+                                                    }
                                                 }
+                                            }
+                                            // Text typed on the WristRig keyboard for the URL field.
+                                            "text_input" if target == "pwa_url" => {
+                                                let text = value.and_then(|v| v.get("text")).and_then(|t| t.as_str()).unwrap_or("");
+                                                let done = value.and_then(|v| v.get("done")).and_then(|d| d.as_bool()).unwrap_or(false);
+                                                let status = st.pwa_draft.replace(text.trim().to_string());
+                                                st.pwa_creator_status = match (status, done) {
+                                                    ("Ready", false) => "Typing",
+                                                    (status, _) => status,
+                                                }
+                                                .to_string();
                                             }
                                             "surface_move" => {
                                                 if st.allow_click {
@@ -2096,26 +2266,27 @@ async fn main() {
                                                 if target == "pwa_paste" {
                                                     #[cfg(windows)]
                                                     if let Some(clip) = win32_wgc::read_clipboard_text() {
-                                                        if let Some(norm) = normalize_url_input(&clip) {
-                                                            st.pwa_draft_url = norm;
-                                                            st.pwa_creator_status = "Pasted".to_string();
-                                                        }
+                                                        let status = st.pwa_draft.replace(clip.trim().to_string());
+                                                        st.pwa_creator_status = if status == "Ready" { "Pasted" } else { status }.to_string();
                                                     }
                                                 } else if target == "pwa_create" {
-                                                    let url = st.pwa_draft_url.clone();
-                                                    match create_pwa_widget_manifest(&url) {
-                                                        Ok((_id, name)) => {
-                                                            st.pwa_creator_status = format!("Created {name}!");
-                                                            trigger_rescan = true;
+                                                    match normalize_url_input(&st.pwa_draft.text) {
+                                                        None => {
+                                                            st.pwa_creator_status = "Enter a web address first".to_string();
                                                         }
-                                                        Err(_) => {
-                                                            st.pwa_creator_status = "Create failed".to_string();
-                                                        }
+                                                        Some(url) => match create_pwa_widget_manifest(&url) {
+                                                            Ok((_id, name)) => {
+                                                                st.pwa_creator_status = format!("Created {name}!");
+                                                                trigger_rescan = true;
+                                                            }
+                                                            Err(_) => {
+                                                                st.pwa_creator_status = "Create failed".to_string();
+                                                            }
+                                                        },
                                                     }
-                                                } else if target == "pwa_cycle_browser" {
-                                                    if !st.browsers.is_empty() {
-                                                        st.browser_idx = (st.browser_idx + 1) % st.browsers.len();
-                                                        st.pwa_creator_status = st.current_browser().name;
+                                                } else if let Some(key) = target.strip_prefix("pwa_key_") {
+                                                    if let Some(status) = st.pwa_draft.edit_key(key) {
+                                                        st.pwa_creator_status = status.to_string();
                                                     }
                                                 } else if let Some(preset) = target.strip_prefix("pwa_preset_") {
                                                     let u = match preset {
@@ -2126,8 +2297,7 @@ async fn main() {
                                                         "vrchat" => "https://vrchat.com/home",
                                                         _ => "https://www.google.com",
                                                     };
-                                                    st.pwa_draft_url = u.to_string();
-                                                    st.pwa_creator_status = "Ready".to_string();
+                                                    st.pwa_creator_status = st.pwa_draft.replace(u.to_string()).to_string();
                                                 } else if let Some(pwa_id) = target.strip_prefix("pwa_back:") {
                                                     #[cfg(windows)]
                                                     if let Some(h) = st.pwas.get(pwa_id).and_then(|p| p.hwnd) {
@@ -2209,5 +2379,111 @@ async fn main() {
             Err(_) => {}
         }
         sleep(Duration::from_secs(2)).await;
+    }
+}
+
+#[cfg(test)]
+mod pwa_creator_tests {
+    use super::*;
+
+    fn browser(name: &str, exe: &str, app: bool) -> InstalledBrowser {
+        InstalledBrowser { name: name.into(), exe_path: Some(exe.into()), supports_app_flag: app }
+    }
+
+    #[test]
+    fn keys_edit_the_draft_and_unknown_targets_are_ignored() {
+        let mut draft = UrlDraft::default();
+        for key in ["https", "e", "x", "dash", "1", "com", "slash", "a", "question", "q", "equals", "2"] {
+            assert_eq!(draft.edit_key(key), Some("Editing"), "{key}");
+        }
+        assert_eq!(draft.text, "https://ex-1.com/a?q=2");
+        draft.edit_key("backspace");
+        assert_eq!(draft.text, "https://ex-1.com/a?q=");
+        assert_eq!(draft.edit_key("nonsense"), None);
+        assert_eq!(draft.edit_key("clear"), Some("Ready"));
+        assert_eq!(draft.text, "");
+        assert_eq!(draft.edit_key("backspace"), Some("Editing"), "backspace on an empty draft is harmless");
+        assert_eq!(draft.text, "");
+    }
+
+    #[test]
+    fn shift_capitalises_one_letter() {
+        let mut draft = UrlDraft::default();
+        for key in ["shift", "a", "b"] {
+            draft.edit_key(key);
+        }
+        assert_eq!(draft.text, "Ab");
+    }
+
+    #[test]
+    fn the_draft_cannot_grow_without_bound() {
+        let mut draft = UrlDraft::default();
+        assert_eq!(draft.replace("a".repeat(MAX_URL_CHARS)), "Ready");
+        assert_eq!(draft.edit_key("b"), Some("URL exceeds 2048 characters"));
+        assert_eq!(draft.text.len(), MAX_URL_CHARS);
+        assert_eq!(draft.replace("a".repeat(MAX_URL_CHARS + 1)), "URL exceeds 2048 characters");
+        assert_eq!(draft.text.len(), MAX_URL_CHARS, "an oversized paste leaves the draft as it was");
+    }
+
+    #[test]
+    fn a_long_draft_shows_its_end() {
+        let mut draft = UrlDraft::default();
+        draft.replace(format!("https://example.com/{}", "x".repeat(100)));
+        let shown = draft.preview();
+        assert!(shown.starts_with('…') && shown.ends_with('x') && shown.chars().count() <= 83, "{shown}");
+        draft.replace("https://example.com".into());
+        assert_eq!(draft.preview(), "https://example.com");
+    }
+
+    #[test]
+    fn the_browser_setting_resolves_with_a_fallback_to_the_os_default() {
+        let choices = BrowserChoices {
+            os_default: browser("Google Chrome", r"C:\Apps\chrome.exe", true),
+            installed: vec![browser("Microsoft Edge", r"C:\Apps\msedge.exe", true), browser("Firefox", r"C:\Apps\firefox.exe", false)],
+        };
+        assert_eq!(choices.resolve(OS_DEFAULT), (&choices.os_default, false));
+        assert_eq!(choices.resolve("Firefox"), (&choices.installed[1], false));
+        assert_eq!(choices.resolve("Vivaldi"), (&choices.os_default, true), "not installed: OS default, and say so");
+    }
+
+    #[test]
+    fn browsers_are_named_by_executable_and_only_chromium_ones_get_app_windows() {
+        for (exe, name, app) in [
+            (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "Microsoft Edge", true),
+            (r"C:\Program Files\Google\Chrome\Application\CHROME.EXE", "Google Chrome", true),
+            (r"C:\Apps\brave.exe", "Brave", true),
+            (r"C:\Apps\vivaldi.exe", "Vivaldi", true),
+            (r"C:\Program Files\Mozilla Firefox\firefox.exe", "Firefox", false),
+            (r"C:\Apps\somethingelse.exe", "somethingelse.exe", false),
+        ] {
+            let b = InstalledBrowser::from_exe(exe.to_string());
+            assert_eq!((b.name.as_str(), b.supports_app_flag), (name, app), "{exe}");
+        }
+        assert!(is_gecko_exe(Some(r"C:\Apps\Floorp\floorp.exe")));
+        assert!(!is_gecko_exe(Some(r"C:\Apps\chrome.exe")));
+    }
+
+    #[test]
+    fn registry_open_commands_give_the_executable() {
+        for (raw, exe) in [
+            (r#""C:\Program Files\Google\Chrome\Application\chrome.exe" --single-argument %1"#, r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
+            (r#""C:\Program Files\Mozilla Firefox\firefox.exe" -osint -url "%1""#, r"C:\Program Files\Mozilla Firefox\firefox.exe"),
+            (r#"C:\Program Files\App Name\app.exe -url "%1""#, r"C:\Program Files\App Name\app.exe"),
+            (r"C:\Apps\b.exe %1", r"C:\Apps\b.exe"),
+        ] {
+            assert_eq!(exe_path_from_command(raw).as_deref(), Some(exe), "{raw}");
+        }
+        assert_eq!(exe_path_from_command("   "), None);
+    }
+
+    #[test]
+    fn every_page_target_in_the_manifest_is_handled() {
+        let manifest = include_str!("../app.json");
+        serde_json::from_str::<Value>(manifest).expect("app.json is valid JSON");
+        assert!(!manifest.contains("pwa_cycle_browser"), "the browser is chosen in settings now");
+        let mut draft = UrlDraft::default();
+        for key in manifest.split("widget:desktop:pwa_key_").skip(1).map(|rest| rest.split('"').next().unwrap()) {
+            assert!(draft.edit_key(key).is_some(), "key {key} is on the page but not handled");
+        }
     }
 }

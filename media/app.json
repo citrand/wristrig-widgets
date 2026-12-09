@@ -1,7 +1,7 @@
 {
   "id": "media",
   "name": "Media",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "WristRig Contributors",
   "license": "MIT",
   "description": "Windows SMTC media playback controller and master audio volume deck.",
@@ -16,7 +16,8 @@
     "source": "string",
     "status": "string",
     "play_label": "string",
-    "volume_label": "string"
+    "volume_label": "string",
+    "volume": "number"
   },
   "settings": [
     {
@@ -53,9 +54,9 @@
           { "type": "text", "text": "{media.artist}", "size": 11, "color": "muted" }
         ]
       },
-      { "type": "button", "w": 46, "h": 36, "shape": "pill", "label": "⏮", "on_click": "widget:media:prev" },
+      { "type": "button", "w": 46, "h": 36, "shape": "pill", "label": "◂◂", "on_click": "widget:media:prev" },
       { "type": "button", "w": 64, "h": 36, "shape": "pill", "label": "{media.play_label}", "on_click": "widget:media:play_pause" },
-      { "type": "button", "w": 46, "h": 36, "shape": "pill", "label": "⏭", "on_click": "widget:media:next" }
+      { "type": "button", "w": 46, "h": 36, "shape": "pill", "label": "▸▸", "on_click": "widget:media:next" }
     ]
   },
   "actions": {
@@ -116,20 +117,9 @@
               "align": "center",
               "children": [
                 { "type": "button", "w": 84, "h": 40, "shape": "pill", "label": "Mute", "on_click": "widget:media:mute" },
-                { "type": "button", "w": 72, "h": 40, "shape": "pill", "label": "-", "on_click": "widget:media:vol_down" },
-                {
-                  "type": "row",
-                  "flex": 1,
-                  "h": 40,
-                  "padding": 10,
-                  "align": "center",
-                  "card": "surface",
-                  "radius": 14,
-                  "children": [
-                    { "type": "text", "flex": 1, "text": "{media.volume_label}", "size": 13, "font": "mono", "color": "text" }
-                  ]
-                },
-                { "type": "button", "w": 72, "h": 40, "shape": "pill", "label": "+", "on_click": "widget:media:vol_up" }
+                { "type": "button", "w": 56, "h": 40, "shape": "pill", "label": "-", "on_click": "widget:media:vol_down" },
+                { "type": "slider", "flex": 1, "h": 40, "value_key": "media.volume", "min": 0, "max": 100, "label": "VOL", "color": "accent", "on_change": "widget:media:volume={value}" },
+                { "type": "button", "w": 56, "h": 40, "shape": "pill", "label": "+", "on_click": "widget:media:vol_up" }
               ]
             }
           ]

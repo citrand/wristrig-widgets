@@ -15,7 +15,9 @@ try {
         @{ Id = "keyboard"; Bin = "wristrig-keyboard.exe"; Dir = "keyboard" },
         @{ Id = "desktop";  Bin = "wristrig-desktop.exe";  Dir = "desktop" },
         @{ Id = "media";    Bin = "wristrig-media.exe";    Dir = "media" },
-        @{ Id = "obs";      Bin = "wristrig-obs.exe";      Dir = "obs" }
+        @{ Id = "obs";      Bin = "wristrig-obs.exe";      Dir = "obs" },
+        @{ Id = "notify";   Bin = "wristrig-notify.exe";   Dir = "notify" },
+        @{ Id = "alarm";    Bin = "wristrig-alarm.exe";    Dir = "alarm" }
     )
 
     foreach ($w in $widgets) {

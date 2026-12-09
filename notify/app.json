@@ -1,0 +1,39 @@
+{
+  "id": "notify",
+  "name": "PC Notifications",
+  "version": "1.0.0",
+  "author": "WristRig Contributors",
+  "license": "MIT",
+  "description": "Shows the notifications of your Windows apps (chat, mail, ...) as WristRig pop-ups. Runs in the background and has no screen of its own.",
+  "tags": ["notifications", "service", "background"],
+  "min_wristrig_version": "0.1.0",
+  "icon": "bell",
+  "i18n": {
+    "ja": {
+      "name": "デスクトップ通知",
+      "description": "Windows のアプリ（チャット、メールなど）の通知を WristRig の通知として表示します。裏で動くだけで、自分の画面はありません。"
+    }
+  },
+  "command": "wristrig-notify.exe",
+  "args": [],
+  "keys": {
+    "status": "string",
+    "count": "number",
+    "last_app": "string"
+  },
+  "settings": [
+    {
+      "key": "hide_text",
+      "label": "Hide Message Text",
+      "kind": "toggle",
+      "default": false
+    },
+    {
+      "key": "timeout",
+      "label": "Display Time",
+      "kind": "select",
+      "options": ["Default", "3s", "5s", "10s"],
+      "default": "Default"
+    }
+  ]
+}
